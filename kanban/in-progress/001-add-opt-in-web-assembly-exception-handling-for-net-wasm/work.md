@@ -2,6 +2,7 @@
 
 - Filing and dispatch authorized by Steven on 2026-12-20 in the Kiini session.
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 31cb53a2-658b-4ac8-9d37-5febfbb35614, max-turns 500, Done — 2026-12-20T15:06:28Z
+- Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-20T15:08:47Z
 
 
 ## Goal (implementer restatement)
@@ -18,6 +19,10 @@
 - Exercise the actual NetWasm v0.17.1 fixture (`engine/fixtures/component-netwasm/component-netwasm.wasm` in Kiini) without editing Kiini, if feasible; record whether validation progresses and any successor diagnostic.
 - Report the fork commit, supported exception surface, conformance results, and freestanding build result to Kiini task 1616.
 
+## Review
+
+- Round 1: Blocked — open M1, M2, M3
+
 ## Notes
 
 - Established `timewarp` from Wasmi v2.0.0 and configured it as the organization fork's default branch. The pinned tree has no inherited agent policy file. Steven approved the Ganda workflow on the organization fork and kept `main` for upstream tracking.
@@ -28,6 +33,8 @@
 - Kiini was not edited. The fixture was read from the Kiini checkout and core module 0 was extracted with `wasm-tools` into a scratch directory outside the repo.
 
 ## Results
+
+Round 1 general review of `70123b5ac9a8d46715da37d91082c88888ce7254` requires a fix pass for M1–M3. The goal matches the task. Static review found a live local that can lose its value across a catch and gaps in the same-module instance and lazy rejection tests. The reviewer inspected the recorded gates without rerunning them.
 
 Adds an opt-in subset of WebAssembly exception handling to Wasmi, off by default. `Config::wasm_exceptions(true)` turns it on. Module-defined tags with typed payloads, `throw`, and `try_table` with plain `catch` clauses validate, compile in every compilation mode, and execute. A `try_table` compiles to a branch over one landing pad per `catch`. The pads reuse the ordinary `br` translation, so a catch to a `block`, `loop` or function label behaves like a branch carrying the payload. Each function's handler ranges go into an engine-level registry keyed by the function's op buffer. `throw` copies its payload and unwinds the call stack frame by frame. A handler matches only when its tag index matches and the frame belongs to the throwing instance, so tags of different instances stay distinct. When no frame catches, the call returns the new `ErrorKind::UncaughtException` error with the tag index and payload. Traps, host errors and out-of-fuel bypass catches, and exceptions do not cross host functions. `try_table` is charged fuel like `block` and `throw` like `call`, so `OperatorCost` keeps its fields. The recursion limit still applies. Every other exception form is rejected with an explicit error at `Module::new` and `Module::validate`. This includes `catch_ref`, `catch_all`, `catch_all_ref`, `throw_ref`, `exnref` anywhere, tag imports and exports, and the legacy `try`/`catch`/`rethrow`/`delegate` instructions. With the default config nothing changes: these modules fail as before with "exceptions proposal not enabled". The real NetWasm v0.17.1 core module now passes validation and full eager compilation. The next failure is import linking, which Kiini owns.
 
