@@ -19,6 +19,7 @@ use wasmi::{
     TrapCode,
     TypedFunc,
     TypedResumableCall,
+    Val,
     WasmParams,
     WasmResults,
     errors::ErrorKind,
@@ -81,25 +82,60 @@ fn assert_uncaught(error: &Error, tag_index: u32, payload: &[u64]) {
     assert_eq!(uncaught.payload(), payload);
 }
 
-/// Asserts that `Module::validate` rejects `wat` and that `Module::new` rejects it as well.
+/// Where the invalid construct of a rejection case sits.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Level {
+    /// A module level construct such as a type, tag, import, export, global or table.
+    ///
+    /// `Module::new` must reject it in every compilation mode.
+    Module,
+    /// A construct in the body of the exported function `f`.
+    ///
+    /// [`CompilationMode::Lazy`] may defer it to the first call of `f`.
+    Body,
+}
+
+/// Asserts that `Module::validate` and `Module::new` reject `wat` and returns the error.
 ///
 /// [`CompilationMode::Lazy`] defers validation of function bodies to their first call,
-/// so with it `Module::new` may accept a module whose function bodies are invalid.
-/// Module level constructs are always rejected by `Module::new`.
+/// so with it `Module::new` may accept a [`Level::Body`] case. That case must export `f`,
+/// and the first call of `f` must fail. Its error is returned.
 #[track_caller]
-fn assert_rejected(config: &Config, mode: CompilationMode, wat: &str) -> Error {
+fn assert_rejected(config: &Config, mode: CompilationMode, level: Level, wat: &str) -> Error {
     let wasm = wat::parse_str(wat).unwrap();
     let engine = Engine::new(config);
     let validate_error = Module::validate(&engine, &wasm[..]).unwrap_err();
-    match Module::new(&engine, &wasm[..]) {
+    let module = match Module::new(&engine, &wasm[..]) {
+        Err(error) => return error,
+        Ok(module) => module,
+    };
+    assert!(
+        level == Level::Body && matches!(mode, CompilationMode::Lazy),
+        "{wat}: `Module::new` in {mode:?} mode accepted what `Module::validate` rejected: {validate_error}"
+    );
+    let mut store = Store::new(&engine, ());
+    let instance = <Linker<()>>::new(&engine)
+        .instantiate_and_start(&mut store, &module)
+        .unwrap();
+    let func = instance
+        .get_func(&store, "f")
+        .unwrap_or_else(|| panic!("{wat}: a body level case must export `f`"));
+    let ty = func.ty(&store);
+    let params: Vec<Val> = ty
+        .params()
+        .iter()
+        .copied()
+        .map(Val::default_for_ty)
+        .collect();
+    let mut results: Vec<Val> = ty
+        .results()
+        .iter()
+        .copied()
+        .map(Val::default_for_ty)
+        .collect();
+    match func.call(&mut store, &params, &mut results) {
+        Ok(()) => panic!("{wat}: the first call compiled an invalid function body"),
         Err(error) => error,
-        Ok(_) => {
-            assert!(
-                matches!(mode, CompilationMode::Lazy),
-                "`Module::new` accepted what `Module::validate` rejected: {validate_error}"
-            );
-            validate_error
-        }
     }
 }
 
@@ -464,35 +500,119 @@ fn tags_are_distinct_across_instances() {
         assert_eq!(catch_local.call(&mut store, 5).unwrap(), 5);
         let error = catch_foreign.call(&mut store, 5).unwrap_err();
         assert_uncaught(&error, 0, &[5]);
-        // Two instances of the same module do not share tags either.
-        let other = linker
-            .instantiate_and_start(&mut store, catcher_module(&engine))
-            .unwrap();
-        let other_local = typed::<i32, i32>(&store, &other, "catch_local");
-        assert_eq!(other_local.call(&mut store, 6).unwrap(), 6);
     }
+}
 
-    fn catcher_module(engine: &Engine) -> &'static Module {
-        // Note: leaking is fine in tests and keeps the borrow checker out of the way.
-        let wat = r#"
-            (module
-                (import "thrower" "throw" (func (param i32)))
-                (tag $e (param i32))
-                (func $local_throw (param i32)
-                    (throw $e (local.get 0))
+#[test]
+fn tags_are_distinct_across_instances_of_one_module() {
+    // Both instances come from the same compiled module, so their tags have the same
+    // index and type. A throw from one instance must still escape a handler of the other.
+    let wat = r#"
+        (module
+            (import "peer" "throw" (func $peer_throw (param i32)))
+            (tag $e (param i32))
+            (func (export "throw") (param i32)
+                (throw $e (local.get 0))
+            )
+            ;; Returns `-1` if the exception escapes the `try_table`.
+            (func (export "catch_peer") (param i32) (result i32)
+                (block $h (result i32)
+                    (try_table (catch $e $h)
+                        (call $peer_throw (local.get 0))
+                    )
+                    (i32.const -1)
                 )
-                (func (export "catch_local") (param i32) (result i32)
-                    (block $h (result i32)
-                        (try_table (catch $e $h)
-                            (call $local_throw (local.get 0))
-                        )
-                        (i32.const -1)
+            )
+            (func (export "catch_own") (param i32) (result i32)
+                (block $h (result i32)
+                    (try_table (catch $e $h)
+                        (call 1 (local.get 0))
+                    )
+                    (i32.const -1)
+                )
+            )
+        )
+    "#;
+    for mode in MODES {
+        let module = compile(&config(mode), wat).unwrap();
+        let engine = module.engine();
+        let mut store = <Store<()>>::new(engine, ());
+        // The first instance imports a host function that returns normally.
+        let mut first_linker = <Linker<()>>::new(engine);
+        first_linker
+            .func_wrap("peer", "throw", |_caller: Caller<'_, ()>, _value: i32| {})
+            .unwrap();
+        let first = first_linker
+            .instantiate_and_start(&mut store, &module)
+            .unwrap();
+        // The second instance imports the `throw` export of the first instance.
+        let mut second_linker = <Linker<()>>::new(engine);
+        second_linker.instance(&mut store, "peer", first).unwrap();
+        let second = second_linker
+            .instantiate_and_start(&mut store, &module)
+            .unwrap();
+        // Each instance catches its own tag.
+        for instance in [first, second] {
+            let catch_own = typed::<i32, i32>(&store, &instance, "catch_own");
+            assert_eq!(catch_own.call(&mut store, 6).unwrap(), 6);
+        }
+        // The first instance's peer returns, so nothing is thrown.
+        let first_catch_peer = typed::<i32, i32>(&store, &first, "catch_peer");
+        assert_eq!(first_catch_peer.call(&mut store, 7).unwrap(), -1);
+        // The second instance does not catch the tag of the first instance.
+        let second_catch_peer = typed::<i32, i32>(&store, &second, "catch_peer");
+        let error = second_catch_peer.call(&mut store, 8).unwrap_err();
+        assert_uncaught(&error, 0, &[8]);
+    }
+}
+
+#[test]
+fn locals_below_constant_block_params_survive_a_catch() {
+    // Regression: entering a `block` or `try_table` with a constant parameter on top of
+    // a `local.get` must still preserve that local. Otherwise the `local.set` on the
+    // normal path spills the local after the throw, and the catch path reads a stale
+    // temporary instead of the original value.
+    let wat = r#"
+        (module
+            (tag $e)
+            (func $maybe_throw (param i32)
+                (if (local.get 0) (then (throw $e)))
+            )
+            (func (export "f") (param i32 i32) (result i32)
+                (local.get 0)
+                (i32.const 1)
+                (block $h (param i32)
+                    (try_table (param i32) (catch $e $h)
+                        (drop)
+                        (call $maybe_throw (local.get 1))
+                        (local.set 0 (i32.const 99))
                     )
                 )
             )
-        "#;
-        let module = Module::new(engine, wat::parse_str(wat).unwrap()).unwrap();
-        Box::leak(Box::new(module))
+            (func (export "nested_const") (param i32 i32) (result i32)
+                (local.get 0)
+                (i32.const 1)
+                (i32.const 2)
+                (block $h (param i32 i32)
+                    (try_table (param i32 i32) (catch $e $h)
+                        (drop)
+                        (drop)
+                        (call $maybe_throw (local.get 1))
+                        (local.set 0 (i32.const 99))
+                    )
+                )
+            )
+        )
+    "#;
+    for mode in MODES {
+        let (mut store, instance) = instantiate(&config(mode), wat);
+        for name in ["f", "nested_const"] {
+            let f = typed::<(i32, i32), i32>(&store, &instance, name);
+            // Caught: the local was never written, so the original argument is returned.
+            assert_eq!(f.call(&mut store, (42, 1)).unwrap(), 42, "{name}");
+            // Not thrown: `local.get 0` was evaluated before `local.set 0`.
+            assert_eq!(f.call(&mut store, (42, 0)).unwrap(), 42, "{name}");
+        }
     }
 }
 
@@ -697,23 +817,41 @@ fn recursion_limit_applies_while_unwinding() {
 fn malformed_exception_constructs_are_rejected() {
     let cases = [
         // `throw` with an out of bounds tag index.
-        "(module (tag (param i32)) (func (throw 1 (i32.const 0))))",
+        (
+            Level::Body,
+            r#"(module (tag (param i32)) (func (export "f") (throw 1 (i32.const 0))))"#,
+        ),
         // `catch` with an out of bounds tag index.
-        "(module (tag) (func (block (try_table (catch 1 0)))))",
+        (
+            Level::Body,
+            r#"(module (tag) (func (export "f") (block (try_table (catch 1 0)))))"#,
+        ),
         // `catch` with an out of bounds label.
-        "(module (tag) (func (try_table (catch 0 3))))",
+        (
+            Level::Body,
+            r#"(module (tag) (func (export "f") (try_table (catch 0 3))))"#,
+        ),
         // `catch` whose label does not take the tag payload.
-        "(module (tag (param i32)) (func (block (result i64) (try_table (catch 0 0)) (i64.const 0)) (drop)))",
+        (
+            Level::Body,
+            r#"(module (tag (param i32)) (func (export "f") (block (result i64) (try_table (catch 0 0)) (i64.const 0)) (drop)))"#,
+        ),
         // `throw` with a mistyped payload.
-        "(module (tag (param i32)) (func (throw 0 (i64.const 0))))",
+        (
+            Level::Body,
+            r#"(module (tag (param i32)) (func (export "f") (throw 0 (i64.const 0))))"#,
+        ),
         // Tag type with results.
-        "(module (type (func (result i32))) (tag (type 0)))",
+        (
+            Level::Module,
+            "(module (type (func (result i32))) (tag (type 0)))",
+        ),
         // Tag type index out of bounds.
-        "(module (type (func)) (tag (type 1)))",
+        (Level::Module, "(module (type (func)) (tag (type 1)))"),
     ];
     for mode in MODES {
-        for case in cases {
-            let error = assert_rejected(&config(mode), mode, case);
+        for (level, case) in cases {
+            let error = assert_rejected(&config(mode), mode, level, case);
             assert!(
                 matches!(error.kind(), ErrorKind::Wasm(_) | ErrorKind::Translation(_)),
                 "{case}: {error}"
@@ -727,46 +865,84 @@ fn unsupported_exception_forms_are_rejected() {
     let cases = [
         // `catch_ref`, `catch_all` and `catch_all_ref` clauses.
         (
-            "(module (tag) (func (block (result exnref) (try_table (catch_ref 0 0)) (unreachable)) (drop)))",
+            Level::Body,
+            r#"(module (tag) (func (export "f") (block (result exnref) (try_table (catch_ref 0 0)) (unreachable)) (drop)))"#,
             "catch_ref",
         ),
         (
-            "(module (func (block (try_table (catch_all 0)))))",
+            Level::Body,
+            r#"(module (func (export "f") (block (try_table (catch_all 0)))))"#,
             "catch_all",
         ),
         (
-            "(module (func (block (result exnref) (try_table (catch_all_ref 0)) (unreachable)) (drop)))",
+            Level::Body,
+            r#"(module (func (export "f") (block (result exnref) (try_table (catch_all_ref 0)) (unreachable)) (drop)))"#,
             "catch_all_ref",
         ),
         // `throw_ref`.
         (
+            Level::Module,
             "(module (func (param exnref) (throw_ref (local.get 0))))",
             "exnref",
         ),
-        ("(module (func (throw_ref (ref.null exn))))", "exnref"),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (throw_ref (ref.null exn))))"#,
+            "exnref",
+        ),
         // `exnref` in various positions.
-        ("(module (func (local exnref)))", "exnref"),
-        ("(module (func (result exnref) (ref.null exn)))", "exnref"),
-        ("(module (func (drop (ref.null exn))))", "exnref"),
         (
-            "(module (func (block (result exnref) (ref.null exn)) (drop)))",
+            Level::Body,
+            r#"(module (func (export "f") (local exnref)))"#,
             "exnref",
         ),
         (
-            "(module (func (select (result exnref) (ref.null exn) (ref.null exn) (i32.const 0)) (drop)))",
+            Level::Module,
+            "(module (func (result exnref) (ref.null exn)))",
             "exnref",
         ),
-        ("(module (global exnref (ref.null exn)))", "exnref"),
-        ("(module (table 1 exnref))", "exnref"),
-        ("(module (import \"m\" \"g\" (global exnref)))", "exnref"),
-        ("(module (tag (param exnref)))", "exnref"),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (drop (ref.null exn))))"#,
+            "exnref",
+        ),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (block (result exnref) (ref.null exn)) (drop)))"#,
+            "exnref",
+        ),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (select (result exnref) (ref.null exn) (ref.null exn) (i32.const 0)) (drop)))"#,
+            "exnref",
+        ),
+        (
+            Level::Module,
+            "(module (global exnref (ref.null exn)))",
+            "exnref",
+        ),
+        (Level::Module, "(module (table 1 exnref))", "exnref"),
+        (
+            Level::Module,
+            r#"(module (import "m" "g" (global exnref)))"#,
+            "exnref",
+        ),
+        (Level::Module, "(module (tag (param exnref)))", "exnref"),
         // Imported and exported tags.
-        ("(module (import \"m\" \"t\" (tag)))", "tag import"),
-        ("(module (tag (export \"t\")))", "tag export"),
+        (
+            Level::Module,
+            r#"(module (import "m" "t" (tag)))"#,
+            "tag import",
+        ),
+        (
+            Level::Module,
+            r#"(module (tag (export "t")))"#,
+            "tag export",
+        ),
     ];
     for mode in MODES {
-        for (case, form) in cases {
-            let error = assert_rejected(&config(mode), mode, case);
+        for (level, case, form) in cases {
+            let error = assert_rejected(&config(mode), mode, level, case);
             let message = error.to_string();
             assert!(
                 matches!(error.kind(), ErrorKind::Translation(_)),
@@ -782,9 +958,9 @@ fn unsupported_exception_forms_are_rejected() {
 
 #[test]
 fn legacy_exception_instructions_are_rejected() {
-    let case = "(module (tag) (func try throw 0 catch 0 end))";
+    let case = r#"(module (tag) (func (export "f") try throw 0 catch 0 end))"#;
     for mode in MODES {
-        let error = assert_rejected(&config(mode), mode, case);
+        let error = assert_rejected(&config(mode), mode, Level::Body, case);
         assert!(
             matches!(error.kind(), ErrorKind::Wasm(_) | ErrorKind::Translation(_)),
             "{error}"
@@ -800,17 +976,23 @@ fn legacy_exception_instructions_are_rejected() {
 #[test]
 fn exceptions_are_disabled_by_default() {
     let cases = [
-        "(module (tag))",
-        "(module (func (try_table)))",
-        "(module (func (block (try_table (catch_all 0)))))",
-        "(module (import \"m\" \"t\" (tag)))",
-        "(module (func (local exnref)))",
+        (Level::Module, "(module (tag))"),
+        (Level::Body, r#"(module (func (export "f") (try_table)))"#),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (block (try_table (catch_all 0)))))"#,
+        ),
+        (Level::Module, r#"(module (import "m" "t" (tag)))"#),
+        (
+            Level::Body,
+            r#"(module (func (export "f") (local exnref)))"#,
+        ),
     ];
     for mode in MODES {
         let mut config = Config::default();
         config.compilation_mode(mode);
-        for case in cases {
-            let error = assert_rejected(&config, mode, case);
+        for (level, case) in cases {
+            let error = assert_rejected(&config, mode, level, case);
             assert!(
                 error.to_string().contains("not enabled")
                     || error.to_string().contains("not supported"),
