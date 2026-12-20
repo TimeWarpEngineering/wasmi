@@ -19,7 +19,7 @@ use super::{FuncToValidate, code_map::CompiledFuncEntry};
 use crate::{
     Error,
     engine::EngineFunc,
-    module::{FuncIdx, ModuleHeader},
+    module::{self, FuncIdx, ModuleHeader},
 };
 use core::{fmt, mem};
 #[cfg(feature = "validate")]
@@ -251,6 +251,22 @@ macro_rules! impl_visit_operator {
         }
         impl_visit_operator!($($rest)*);
     };
+    ( @exceptions TryTable { $arg:ident: $argty:ty } => $visit:ident $_ann:tt $($rest:tt)* ) => {
+        // We need to special case the `TryTable` operand since its
+        // arguments (a.k.a. `TryTable`) are not `Copy`.
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            let offset = self.current_pos();
+            let validated = $arg.clone();
+            self.validate_then_translate(
+                move |validator| validator.visitor(offset).$visit(validated),
+                move |translator| translator.$visit($arg),
+            )
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @exceptions $($rest:tt)* ) => {
+        impl_visit_operator!(@@supported $($rest)*);
+    };
     ( @mvp $($rest:tt)* ) => {
         impl_visit_operator!(@@supported $($rest)*);
     };
@@ -344,6 +360,8 @@ pub struct LazyFuncTranslator {
     module: ModuleHeader,
     /// Information about Wasm validation during lazy translation.
     validation: Validation,
+    /// Is `true` if the supported subset of the `exception-handling` proposal is enabled.
+    exceptions: bool,
 }
 
 /// Information about Wasm validation for lazy translation.
@@ -410,11 +428,13 @@ impl LazyFuncTranslator {
         module: ModuleHeader,
         func_to_validate: FuncToValidate,
     ) -> Self {
+        let exceptions = Self::exceptions_enabled(&module);
         Self {
             func_idx,
             engine_func,
             module,
             validation: Validation::Checked(func_to_validate),
+            exceptions,
         }
     }
 
@@ -425,12 +445,22 @@ impl LazyFuncTranslator {
         module: ModuleHeader,
         features: WasmFeatures,
     ) -> Self {
+        let exceptions = Self::exceptions_enabled(&module);
         Self {
             func_idx,
             engine_func,
             module,
             validation: Validation::Unchecked(features),
+            exceptions,
         }
+    }
+
+    /// Returns `true` if the engine of `module` enables the `exception-handling` subset.
+    fn exceptions_enabled(module: &ModuleHeader) -> bool {
+        module
+            .engine()
+            .upgrade()
+            .is_some_and(|engine| engine.config().get_exceptions())
     }
 }
 
@@ -468,9 +498,9 @@ impl WasmTranslator<'_> for LazyFuncTranslator {
     fn translate_locals(
         &mut self,
         _amount: u32,
-        _value_type: wasmparser::ValType,
+        value_type: wasmparser::ValType,
     ) -> Result<(), Error> {
-        Ok(())
+        module::check_val_type(value_type)
     }
 
     #[inline]
@@ -488,6 +518,71 @@ impl WasmTranslator<'_> for LazyFuncTranslator {
 }
 
 macro_rules! impl_visit_operator {
+    // Note: the following operators carry types or exception-handling forms that Wasmi
+    //       must reject before lazy translation is deferred, so that `Module::new` reports
+    //       them like eager translation does.
+    ( @mvp Block { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_block_type($arg)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @mvp Loop { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_block_type($arg)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @mvp If { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_block_type($arg)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @reference_types TypedSelect { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_val_type($arg)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @reference_types RefNull { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_heap_type($arg)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @exceptions TryTable { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            module::check_try_table(&$arg, self.exceptions)
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @exceptions Throw { $arg:ident: $argty:ty } => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            let _ = $arg;
+            match self.exceptions {
+                true => Ok(()),
+                false => Err(module::exception_form_error(false, "throw")),
+            }
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @exceptions ThrowRef => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self) -> Self::Output {
+            Err(module::exception_form_error(self.exceptions, "throw_ref"))
+        }
+        impl_visit_operator!($($rest)*);
+    };
+    ( @legacy_exceptions $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $ann:tt $($rest:tt)* ) => {
+        fn $visit(&mut self $($(, $arg: $argty)*)?) -> Self::Output {
+            $( $( let _ = $arg; )* )?
+            Err(module::exception_form_error(
+                self.exceptions,
+                concat!("legacy `", stringify!($op), "` instruction"),
+            ))
+        }
+        impl_visit_operator!($($rest)*);
+    };
     ( @$proposal:ident $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $ann:tt $($rest:tt)* ) => {
         #[inline]
         fn $visit(&mut self $($(, $arg: $argty)*)?) -> Self::Output {
@@ -495,6 +590,20 @@ macro_rules! impl_visit_operator {
             Ok(())
         }
         impl_visit_operator!($($rest)*);
+    };
+    () => {};
+}
+
+/// Lazy translation of SIMD operators performs no checks.
+#[cfg(feature = "simd")]
+macro_rules! impl_visit_simd_operator_lazy {
+    ( @$proposal:ident $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $ann:tt $($rest:tt)* ) => {
+        #[inline]
+        fn $visit(&mut self $($(, $arg: $argty)*)?) -> Self::Output {
+            $( $( let _ = $arg; )* )?
+            Ok(())
+        }
+        impl_visit_simd_operator_lazy!($($rest)*);
     };
     () => {};
 }
@@ -514,5 +623,5 @@ impl<'a> VisitOperator<'a> for LazyFuncTranslator {
 
 #[cfg(feature = "simd")]
 impl wasmparser::VisitSimdOperator<'_> for LazyFuncTranslator {
-    wasmparser::for_each_visit_simd_operator!(impl_visit_operator);
+    wasmparser::for_each_visit_simd_operator!(impl_visit_simd_operator_lazy);
 }

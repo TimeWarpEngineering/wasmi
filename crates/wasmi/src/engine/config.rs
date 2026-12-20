@@ -16,6 +16,13 @@ pub struct Config {
     /// The Wasm features used when validating or translating functions.
     #[cfg(feature = "validate")]
     features: WasmFeatures,
+    /// Is `true` if the supported subset of the Wasm `exception-handling` proposal is enabled.
+    ///
+    /// # Note
+    ///
+    /// This is stored apart from `features` so that builds without the `validate`
+    /// crate feature apply the same opt-in.
+    exceptions: bool,
     /// Is `true` if Wasmi executions shall consume fuel.
     consume_fuel: bool,
     /// Is `true` if Wasmi shall ignore Wasm custom sections when parsing Wasm modules.
@@ -61,6 +68,7 @@ impl Default for Config {
             stack: StackConfig::default(),
             #[cfg(feature = "validate")]
             features: Self::default_features(),
+            exceptions: false,
             consume_fuel: false,
             ignore_custom_sections: false,
             allow_start_fn: true,
@@ -93,6 +101,8 @@ impl Config {
         features.set(WasmFeatures::WIDE_ARITHMETIC, false);
         features.set(WasmFeatures::SIMD, cfg!(feature = "simd"));
         features.set(WasmFeatures::RELAXED_SIMD, cfg!(feature = "simd"));
+        features.set(WasmFeatures::EXCEPTIONS, false);
+        features.set(WasmFeatures::LEGACY_EXCEPTIONS, false);
         features
     }
 
@@ -335,6 +345,46 @@ impl Config {
     pub fn wasm_relaxed_simd(&mut self, enable: bool) -> &mut Self {
         self.features.set(WasmFeatures::RELAXED_SIMD, enable);
         self
+    }
+
+    /// Enable or disable the supported subset of the [`exception-handling`] Wasm proposal.
+    ///
+    /// Disabled by default.
+    ///
+    /// # Supported subset
+    ///
+    /// - Module-defined tags (`tag` section) with numeric or `funcref`/`externref` payloads.
+    /// - The `throw` and `try_table` instructions with plain tagged `catch` clauses.
+    ///
+    /// # Rejected forms
+    ///
+    /// Modules using any of the following are rejected with an error when compiled:
+    ///
+    /// - `catch_ref`, `catch_all` and `catch_all_ref` clauses and the `throw_ref` instruction.
+    /// - The `exnref` type in any position.
+    /// - Imported or exported tags.
+    /// - The legacy `try`, `catch`, `catch_all`, `rethrow` and `delegate` instructions.
+    ///
+    /// # Semantics
+    ///
+    /// - Tags are identified per instance: two instances of the same module never catch
+    ///   each other's exceptions.
+    /// - Wasm traps and host function errors are never caught by `try_table`.
+    /// - An exception that leaves the outermost Wasm frame of an execution makes the
+    ///   call return an [`ErrorKind::UncaughtException`](crate::errors::ErrorKind::UncaughtException)
+    ///   error. It does not propagate through host functions as an exception.
+    ///
+    /// [`exception-handling`]: https://github.com/WebAssembly/exception-handling
+    pub fn wasm_exceptions(&mut self, enable: bool) -> &mut Self {
+        self.exceptions = enable;
+        #[cfg(feature = "validate")]
+        self.features.set(WasmFeatures::EXCEPTIONS, enable);
+        self
+    }
+
+    /// Returns `true` if the supported subset of the `exception-handling` Wasm proposal is enabled.
+    pub(crate) fn get_exceptions(&self) -> bool {
+        self.exceptions
     }
 
     /// Enable or disable Wasm floating point (`f32` and `f64`) instructions and types.

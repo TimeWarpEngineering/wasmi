@@ -42,6 +42,14 @@ pub enum TranslationError {
     LazyCompilationFailed,
     /// Ran out of system memory during translation.
     OutOfSystemMemory,
+    /// Encountered a Wasm `exception-handling` construct while the proposal is disabled.
+    ///
+    /// # Note
+    ///
+    /// Builds with the `validate` crate feature report this as a Wasm validation error instead.
+    ExceptionsDisabled,
+    /// Encountered a Wasm `exception-handling` construct outside the subset Wasmi supports.
+    UnsupportedExceptionForm(&'static str),
 }
 
 impl TranslationError {
@@ -96,6 +104,13 @@ impl Display for TranslationError {
                 "lazy function compilation encountered a Wasm validation or translation error"
             }
             Self::OutOfSystemMemory => "ran out of system memory during translation",
+            Self::ExceptionsDisabled => "exceptions proposal not enabled",
+            Self::UnsupportedExceptionForm(form) => {
+                return write!(
+                    f,
+                    "unsupported Wasm exception-handling form: {form} (Wasmi supports module-defined tags, `throw` and `try_table` with plain `catch` clauses)"
+                );
+            }
         };
         f.write_str(message)
     }

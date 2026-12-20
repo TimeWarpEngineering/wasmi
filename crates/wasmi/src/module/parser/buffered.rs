@@ -111,6 +111,7 @@ impl ModuleParser {
                 Payload::TableSection(section) => self.process_tables(section, module),
                 Payload::MemorySection(section) => self.process_memories(section, module),
                 Payload::GlobalSection(section) => self.process_globals(section, module),
+                Payload::TagSection(section) => self.process_tags(section, module),
                 Payload::ExportSection(section) => self.process_exports(section, module),
                 Payload::StartSection { func, range } => self.process_start(func, range, module),
                 Payload::ElementSection(section) => self.process_element(section, module),

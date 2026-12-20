@@ -1,5 +1,6 @@
 use crate::{
     DataSegmentEntity,
+    Error,
     Func,
     FuncEntity,
     core::{
@@ -9,11 +10,24 @@ use crate::{
         CoreTable as TableEntity,
     },
     engine::{
+        UncaughtExceptionError,
         code_map::FuncEntry,
-        executor::handler::{
-            dispatch::{Break, Control},
-            state::{self, DoneReason, Freg32, Freg64, Inst, Ip, Ireg, Mem0Len, Mem0Ptr, Sp},
-            utils::{self, GetValue, IntoControl as _, LoadEntity, SetValue, get_value, set_value},
+        executor::{
+            CellsReader,
+            CellsWriter,
+            handler::{
+                dispatch::{Break, Control},
+                state::{self, DoneReason, Freg32, Freg64, Inst, Ip, Ireg, Mem0Len, Mem0Ptr, Sp},
+                utils::{
+                    self,
+                    GetValue,
+                    IntoControl as _,
+                    LoadEntity,
+                    SetValue,
+                    get_value,
+                    set_value,
+                },
+            },
         },
     },
     ir::{self, BoundedSlotSpan, BranchOffset},
@@ -329,6 +343,91 @@ impl Args {
             self.instance,
         )?;
         Control::Continue(())
+    }
+
+    /// Throws a Wasm exception of `tag` with the payload cells at `values`.
+    ///
+    /// `throw_ip` must point to the `throw` operator itself.
+    ///
+    /// # Note
+    ///
+    /// - Unwinds the frames of the current execution until a landing pad catches
+    ///   the exception and continues execution at that landing pad.
+    /// - A landing pad only catches exceptions that the same instance threw, since
+    ///   tags are module-local and thus identified by their instance and index.
+    /// - Halts the execution with an [`UncaughtExceptionError`] if no frame catches it.
+    #[cold]
+    #[inline(never)]
+    pub fn throw_exception(
+        &mut self,
+        store: &mut PrunedStore,
+        throw_ip: Ip,
+        tag: u32,
+        values: BoundedSlotSpan,
+    ) -> Control<(), Break> {
+        let thrower = self.instance;
+        {
+            let payload = store.exec_mut().exception_payload_mut();
+            payload.clear();
+            let mut src = self.sp.offset(values.span().head());
+            for _ in 0..values.len() {
+                let Ok(cell) = CellsReader::next(&mut src) else {
+                    unreachable!("reading from the value stack never fails")
+                };
+                payload.push(cell);
+            }
+        }
+        // Note: `base` is an `Ip` into the operators of the function executing in the
+        //       current frame and `addr` points into its throwing or calling operator.
+        let mut base = throw_ip;
+        let mut addr = throw_ip.addr();
+        loop {
+            if self.instance == thrower {
+                let pad = store.inner().engine().find_exception_handler(addr, tag);
+                if let Some(pad) = pad {
+                    let delta = pad.wrapping_sub(base.addr()) as isize;
+                    // SAFETY: the landing pad lies within the same function as `base`.
+                    self.ip = unsafe { base.offset(delta) };
+                    return Control::Continue(());
+                }
+            }
+            let Some((ip, sp, mem0_ptr, mem0_len, instance)) =
+                store
+                    .stack_mut()
+                    .pop_frame(self.mem0_ptr, self.mem0_len, self.instance)
+            else {
+                let payload: alloc::boxed::Box<[u64]> = store
+                    .exec_mut()
+                    .exception_payload_mut()
+                    .drain(..)
+                    .map(u64::from)
+                    .collect();
+                let error = Error::from(UncaughtExceptionError::new(tag, payload));
+                done!(store, DoneReason::error(error))
+            };
+            self.ip = ip;
+            self.sp = sp;
+            self.mem0_ptr = mem0_ptr;
+            self.mem0_len = mem0_len;
+            self.instance = instance;
+            base = ip;
+            // Note: `ip` points to the operator following the call, so its
+            //       predecessor byte belongs to the calling operator.
+            addr = ip.addr() - 1;
+        }
+    }
+
+    /// Writes the payload of the caught Wasm exception to `results`.
+    #[inline]
+    pub fn write_exception_payload(&mut self, store: &mut PrunedStore, results: BoundedSlotSpan) {
+        let payload = store.exec_mut().exception_payload_mut();
+        debug_assert_eq!(payload.len(), usize::from(results.len()));
+        let mut dst = self.sp.offset(results.span().head());
+        for cell in payload.iter().copied() {
+            let Ok(()) = CellsWriter::next(&mut dst, cell) else {
+                unreachable!("writing to the value stack never fails")
+            };
+        }
     }
 
     /// Pops the top-most frame from the call stack.

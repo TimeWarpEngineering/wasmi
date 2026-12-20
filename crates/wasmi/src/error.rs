@@ -8,7 +8,12 @@ use super::errors::{
 };
 use crate::{
     TrapCode,
-    engine::{ResumableHostTrapError, ResumableOutOfFuelError, TranslationError},
+    engine::{
+        ResumableHostTrapError,
+        ResumableOutOfFuelError,
+        TranslationError,
+        UncaughtExceptionError,
+    },
     limits::LimitsError,
     module::ReadError,
 };
@@ -207,6 +212,12 @@ pub enum ErrorKind {
     ImplementationLimits(LimitsError),
     /// Encountered for Wasmi bytecode related errors.
     Ir(IrError),
+    /// A Wasm exception was thrown and not caught by any Wasm frame of the execution.
+    ///
+    /// # Note
+    ///
+    /// Only occurs if [`Config::wasm_exceptions`](crate::Config::wasm_exceptions) is enabled.
+    UncaughtException(UncaughtExceptionError),
     /// Encountered an error from the `wat` crate.
     #[cfg(feature = "wat")]
     Wat(WatError),
@@ -231,6 +242,14 @@ impl ErrorKind {
             _ => return None,
         };
         Some(trap_code)
+    }
+
+    /// Returns the [`UncaughtExceptionError`] if [`ErrorKind`] is an [`ErrorKind::UncaughtException`].
+    pub fn as_uncaught_exception(&self) -> Option<&UncaughtExceptionError> {
+        match self {
+            Self::UncaughtException(error) => Some(error),
+            _ => None,
+        }
     }
 
     /// Returns a [`i32`] if [`ErrorKind`] is an [`ErrorKind::I32ExitStatus`].
@@ -290,6 +309,7 @@ impl Display for ErrorKind {
             Self::ResumableHostTrap(error) => Display::fmt(error, f),
             Self::ResumableOutOfFuel(error) => Display::fmt(error, f),
             Self::Ir(error) => Display::fmt(error, f),
+            Self::UncaughtException(error) => Display::fmt(error, f),
             #[cfg(feature = "wat")]
             Self::Wat(error) => Display::fmt(error, f),
         }
@@ -326,6 +346,7 @@ impl_from! {
     impl From<ResumableHostTrapError> for Error::ResumableHostTrap;
     impl From<ResumableOutOfFuelError> for Error::ResumableOutOfFuel;
     impl From<IrError> for Error::Ir;
+    impl From<UncaughtExceptionError> for Error::UncaughtException;
 }
 #[cfg(feature = "wat")]
 impl_from! {

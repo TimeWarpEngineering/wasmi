@@ -43,6 +43,7 @@ pub struct ModuleBuilder {
     pub memories: Vec<MemoryType>,
     pub globals: Vec<GlobalType>,
     pub globals_init: Vec<ConstExpr>,
+    pub tags: Vec<DedupFuncType>,
     pub exports: Map<Box<str>, ExternIdx>,
     pub start: Option<FuncIdx>,
     pub engine_funcs: EngineFuncSpan,
@@ -65,6 +66,7 @@ impl ModuleBuilder {
             memories: Vec::new(),
             globals: Vec::new(),
             globals_init: Vec::new(),
+            tags: Vec::new(),
             exports: Map::new(),
             start: None,
             engine_funcs: EngineFuncSpan::default(),
@@ -116,6 +118,7 @@ impl ModuleBuilder {
                 memories: take(&mut self.memories).into(),
                 globals: take(&mut self.globals).into(),
                 globals_init: take(&mut self.globals_init).into(),
+                tags: take(&mut self.tags).into(),
                 exports: take(&mut self.exports),
                 start: self.start,
                 engine_funcs: self.engine_funcs,
@@ -390,6 +393,16 @@ impl ModuleBuilder {
             self.globals_init.push(global_init);
         }
         Ok(())
+    }
+
+    /// Pushes a tag with payload type at `func_type_idx` to the [`Module`] under construction.
+    ///
+    /// # Panics
+    ///
+    /// If `func_type_idx` is out of bounds.
+    pub fn push_tag(&mut self, func_type_idx: FuncTypeIdx) {
+        let func_type = self.func_types[func_type_idx.into_u32() as usize];
+        self.tags.push(func_type);
     }
 
     /// Pushes the given exports to the [`Module`] under construction.

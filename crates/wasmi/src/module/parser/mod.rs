@@ -5,7 +5,13 @@ use super::{
     export::ExternIdx,
     global::Global,
     import::{FuncTypeIdx, Import},
-    utils::FromWasmparser as _,
+    utils::{
+        FromWasmparser as _,
+        check_func_type,
+        check_ref_type,
+        check_val_type,
+        exception_form_error,
+    },
 };
 use crate::{
     Engine,
@@ -34,6 +40,9 @@ use wasmparser::{
     Parser as WasmParser,
     Payload,
     TableSectionReader,
+    TagKind,
+    TagSectionReader,
+    TypeRef,
     TypeSectionReader,
 };
 
@@ -119,6 +128,7 @@ impl ModuleParser {
         let func_types = section.into_iter().map(|result| {
             let ty = result?.into_types().next().unwrap();
             let func_ty = ty.unwrap_func();
+            check_func_type(func_ty)?;
             if let Some(limit) = limits.max_params {
                 if func_ty.params().len() > limit {
                     return Err(Error::from(EnforcedLimitsError::TooManyParameters {
@@ -156,9 +166,17 @@ impl ModuleParser {
         if let Some(validator) = &mut self.validator {
             validator.import_section(&section)?;
         }
-        let imports = section
-            .into_iter()
-            .map(|import| import.map(Import::from).map_err(Error::from));
+        let exceptions = self.engine.config().get_exceptions();
+        let imports = section.into_iter().map(|import| {
+            let import = import?;
+            match import.ty {
+                TypeRef::Tag(_) => return Err(exception_form_error(exceptions, "tag import")),
+                TypeRef::Global(ty) => check_val_type(ty.content_type)?,
+                TypeRef::Table(ty) => check_ref_type(ty.element_type)?,
+                TypeRef::Func(_) | TypeRef::Memory(_) => {}
+            }
+            Ok(Import::from(import))
+        });
         module.push_imports(imports)?;
         Ok(())
     }
@@ -218,6 +236,7 @@ impl ModuleParser {
         }
         let tables = section.into_iter().map(|table| match table {
             Ok(table) => {
+                check_ref_type(table.ty.element_type)?;
                 assert!(matches!(table.init, wasmparser::TableInit::RefNull));
                 Ok(TableType::from_wasmparser(table.ty))
             }
@@ -280,10 +299,54 @@ impl ModuleParser {
         if let Some(validator) = &mut self.validator {
             validator.global_section(&section)?;
         }
-        let globals = section
-            .into_iter()
-            .map(|global| global.map(Global::from).map_err(Error::from));
+        let globals = section.into_iter().map(|global| {
+            let global = global?;
+            check_val_type(global.ty.content_type)?;
+            Ok(Global::from(global))
+        });
         module.push_globals(globals)?;
+        Ok(())
+    }
+
+    /// Process module tag declarations.
+    ///
+    /// # Note
+    ///
+    /// This extracts all tag declarations into the [`Module`] under construction.
+    ///
+    /// # Errors
+    ///
+    /// - If a tag declaration fails to validate.
+    /// - If the `exception-handling` proposal is disabled.
+    fn process_tags(
+        &mut self,
+        section: TagSectionReader,
+        module: &mut ModuleBuilder,
+    ) -> Result<(), Error> {
+        #[cfg(feature = "validate")]
+        if let Some(validator) = &mut self.validator {
+            validator.tag_section(&section)?;
+        }
+        if !self.engine.config().get_exceptions() {
+            return Err(exception_form_error(false, "tag section"));
+        }
+        for tag in section {
+            let tag = tag?;
+            let TagKind::Exception = tag.kind;
+            let Some(func_type) = module.func_types.get(tag.func_type_idx as usize) else {
+                return Err(exception_form_error(
+                    true,
+                    "tag with out of bounds type index",
+                ));
+            };
+            if !self
+                .engine
+                .resolve_func_type(func_type, |ty| ty.results().is_empty())
+            {
+                return Err(exception_form_error(true, "tag type with results"));
+            }
+            module.push_tag(FuncTypeIdx::from(tag.func_type_idx));
+        }
         Ok(())
     }
 
@@ -371,9 +434,13 @@ impl ModuleParser {
         if let Some(validator) = &mut self.validator {
             validator.element_section(&section)?;
         }
-        let segments = section
-            .into_iter()
-            .map(|segment| segment.map(ElementSegment::from).map_err(Error::from));
+        let segments = section.into_iter().map(|segment| {
+            let segment = segment?;
+            if let wasmparser::ElementItems::Expressions(ref_type, _) = &segment.items {
+                check_ref_type(*ref_type)?;
+            }
+            Ok(ElementSegment::from(segment))
+        });
         module.push_element_segments(segments)?;
         Ok(())
     }

@@ -995,6 +995,15 @@ impl CompiledFuncEntry {
             len_stack_slots,
         }
     }
+
+    /// Returns the encoded operators of `self`.
+    ///
+    /// # Note
+    ///
+    /// The returned slice keeps its address for as long as `self` exists, even if `self` is moved.
+    pub fn ops(&self) -> &[u8] {
+        self.ops.as_ref().get_ref()
+    }
 }
 
 /// A shared reference to the data of a [`EngineFunc`].
