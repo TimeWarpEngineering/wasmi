@@ -15,11 +15,11 @@ Add an opt-in subset of standardized WebAssembly exception handling to the TimeW
 
 ## Checklist
 
-- [ ] Verify the v2.0.0 baseline, reproduce the refusal, and record the precise exception surface required by the pinned fixture.
-- [ ] Implement opt-in validation and execution for the supported exception constructs.
-- [ ] Run conformance tests for typed payloads, tag identity, nested handlers, unwinding through calls, traps, invalid inputs, and disabled or unsupported forms.
-- [ ] Verify fuel and limits, the freestanding build, and unchanged default behavior.
-- [ ] Try the real fixture without Kiini changes where feasible, and hand off the tested fork revision and results to Kiini task 1616.
+- [x] Verify the v2.0.0 baseline, reproduce the refusal, and record the precise exception surface required by the pinned fixture.
+- [x] Implement opt-in validation and execution for the supported exception constructs.
+- [x] Run conformance tests for typed payloads, tag identity, nested handlers, unwinding through calls, traps, invalid inputs, and disabled or unsupported forms.
+- [x] Verify fuel and limits, the freestanding build, and unchanged default behavior.
+- [x] Try the real fixture without Kiini changes where feasible, and hand off the tested fork revision and results to Kiini task 1616.
 
 ## Session
 
