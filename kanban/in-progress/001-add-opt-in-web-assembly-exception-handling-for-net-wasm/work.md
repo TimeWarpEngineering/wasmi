@@ -27,7 +27,7 @@
   - M1 (bug, fixed): `PreservedAllLocalsIter::find_next_local` (`crates/wasmi/src/engine/translator/func/stack/operands.rs`) counted `skip` in local operands, not in operand positions, though its doc says it skips the top-most `skip` operands. A constant block parameter on top of a `local.get` therefore left that local unpreserved when a `block`, `loop`, `if` or `try_table` was entered. `skip` now counts operand positions. The fix is in the shared iterator, so `block`, `loop` and `if` get it too. Regression test `locals_below_constant_block_params_survive_a_catch` follows the reviewer's scenario (one and two constant parameters, a caught throw and the normal path). It runs in all three modes. Before the fix it failed (`left: 0, right: 42`).
   - M2 (fixed): new test `tags_are_distinct_across_instances_of_one_module` instantiates one compiled module twice. The second instance imports the first instance's `throw`. The second instance's handler for the same tag index does not catch it, and the error is `UncaughtException(0, [8])`. Each instance still catches its own throw. The `Box::leak` helper and the misleading same-module tail of `tags_are_distinct_across_instances` are removed.
   - M3 (fixed): `assert_rejected` now takes a `Level`. `Level::Module` cases must be rejected by `Module::new` in every mode. `Level::Body` cases export `f`. If `Module::new` accepts one in `CompilationMode::Lazy`, the helper instantiates it and calls `f`, and that first call must fail. The error from that call is the one checked. Any other acceptance fails the test. A temporary probe confirmed that, in Lazy mode, all 17 body-level cases reach the first call and are rejected there.
-
+- Round 2: Done
 ## Notes
 
 - Established `timewarp` from Wasmi v2.0.0 and configured it as the organization fork's default branch. The pinned tree has no inherited agent policy file. Steven approved the Ganda workflow on the organization fork and kept `main` for upstream tracking.
@@ -38,6 +38,14 @@
 - Kiini was not edited. The fixture was read from the Kiini checkout and core module 0 was extracted with `wasm-tools` into a scratch directory outside the repo.
 
 ## Results
+
+### Review disposition
+
+Round 2 general review (effort 2, turn cap 120, harness uncapped) of `57d3751ac9198b3396f82b63969f45ed98925a69` closes M1–M3. Across two rounds, one bug and two suggestions are fixed, one nit is wontfix and zero findings remain open. Disposition is `accepted-exceptions`. M4 concerns a test comment only. The assertions distinguish normal return from an uncaught exception. The goal matches the task. The reviewer checked the recorded fix-pass gates without rerunning them.
+
+See `review/review-framework.md`, `review/round-2/merged.md`, `review/round-2/verdict.json` and `review/disposition.md`.
+
+### Implementation
 
 Adds an opt-in subset of WebAssembly exception handling to Wasmi, off by default. `Config::wasm_exceptions(true)` turns it on. Module-defined tags with typed payloads, `throw`, and `try_table` with plain `catch` clauses validate, compile in every compilation mode, and execute. A `try_table` compiles to a branch over one landing pad per `catch`. The pads reuse the ordinary `br` translation, so a catch to a `block`, `loop` or function label behaves like a branch carrying the payload. Each function's handler ranges go into an engine-level registry keyed by the function's op buffer. `throw` copies its payload and unwinds the call stack frame by frame. A handler matches only when its tag index matches and the frame belongs to the throwing instance, so tags of different instances stay distinct. When no frame catches, the call returns the new `ErrorKind::UncaughtException` error with the tag index and payload. Traps, host errors and out-of-fuel bypass catches, and exceptions do not cross host functions. `try_table` is charged fuel like `block` and `throw` like `call`, so `OperatorCost` keeps its fields. The recursion limit still applies. Every other exception form is rejected with an explicit error at `Module::new` and `Module::validate`. This includes `catch_ref`, `catch_all`, `catch_all_ref`, `throw_ref`, `exnref` anywhere, tag imports and exports, and the legacy `try`/`catch`/`rethrow`/`delegate` instructions. With the default config nothing changes: these modules fail as before with "exceptions proposal not enabled". The real NetWasm v0.17.1 core module now passes validation and full eager compilation. The next failure is import linking, which Kiini owns. The change also fixes a translator bug that predates it. On entering a `block`, `loop`, `if` or `try_table`, the translator could skip preserving a local that sat below a constant block parameter.
 
