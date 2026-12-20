@@ -118,9 +118,3 @@ Fix pass 1 gates, run on the tree committed with M1–M3 (cargo equivalents, as 
 ## Spec corrections
 
 - None.
-
-## Parked
-
-2026-12-20 at ci: Refusing --into 'timewarp': origin-home stays a human-merge Gate (cockpit /tw-merge). Use ganda pr merge without --into.
-
-No failing command output.
