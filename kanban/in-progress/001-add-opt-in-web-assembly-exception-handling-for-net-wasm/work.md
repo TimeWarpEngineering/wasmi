@@ -3,6 +3,7 @@
 - Filing and dispatch authorized by Steven on 2026-12-20 in the Kiini session.
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 31cb53a2-658b-4ac8-9d37-5febfbb35614, max-turns 500, Done — 2026-12-20T15:06:28Z
 - Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-20T15:08:47Z
+- Implement oracle: implement-fix-2 by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session ab9f9f4d-acb0-41ff-8f6d-f372b9457feb, max-turns 500, Done — 2026-12-20T15:14:40Z
 
 
 ## Goal (implementer restatement)
