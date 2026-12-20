@@ -5,6 +5,7 @@ mod code_map;
 mod config;
 mod costs;
 pub mod eval;
+mod exception;
 mod executor;
 mod func_types;
 mod limits;
@@ -17,6 +18,7 @@ pub(crate) use self::translator::ValidatingFuncTranslator;
 pub(crate) use self::{
     block_type::BlockType,
     code_map::{FuncEntry, FuncEntryPtr},
+    exception::ExceptionHandler,
     executor::{
         ExecContext,
         InOutParams,
@@ -42,6 +44,7 @@ pub(crate) use self::{
 use self::{
     code_map::{CodeMap, CompiledFuncEntry},
     costs::{OperatorCostStrategy, WasmOperator},
+    exception::ExceptionHandlerRegistry,
     func_types::FuncTypeRegistry,
     resumable::ResumableCallBase,
 };
@@ -49,6 +52,7 @@ pub use self::{
     code_map::{EngineFunc, EngineFuncSpan, EngineFuncSpanIter},
     config::{CompilationMode, Config},
     costs::OperatorCost,
+    exception::UncaughtExceptionError,
     limits::{EnforcedLimits, EnforcedLimitsError, StackConfig},
     resumable::{
         ResumableCall,
@@ -193,6 +197,25 @@ impl Engine {
     /// Returns `true` if both [`Engine`] references `a` and `b` refer to the same [`Engine`].
     pub fn same(a: &Engine, b: &Engine) -> bool {
         Arc::ptr_eq(&a.inner, &b.inner)
+    }
+
+    /// Registers the exception `handlers` of the compiled function with operators `ops`.
+    pub(crate) fn register_exception_handlers(
+        &self,
+        ops: &[u8],
+        handlers: alloc::boxed::Box<[ExceptionHandler]>,
+    ) {
+        self.inner
+            .exception_handlers
+            .write()
+            .register(ops, handlers)
+    }
+
+    /// Returns the address of the landing pad catching `tag` at operator address `addr`.
+    ///
+    /// Returns `None` if no landing pad catches `tag` at `addr`.
+    pub(crate) fn find_exception_handler(&self, addr: usize, tag: u32) -> Option<usize> {
+        self.inner.exception_handlers.read().find(addr, tag)
     }
 
     /// Allocates a new function type to the [`Engine`].
@@ -484,6 +507,8 @@ pub struct EngineInner {
     /// operate on. Therefore a Wasm engine is required to provide stacks and
     /// ideally recycles old ones since creation of a new stack is rather expensive.
     stacks: Mutex<EngineStacks>,
+    /// The exception handlers of all compiled functions that contain a `try_table`.
+    exception_handlers: RwLock<ExceptionHandlerRegistry>,
 }
 
 /// Stacks to hold and distribute reusable allocations.
@@ -627,6 +652,7 @@ impl EngineInner {
             func_types: RwLock::new(FuncTypeRegistry::new(engine_idx)),
             allocs: Mutex::new(ReusableAllocationStack::default()),
             stacks: Mutex::new(EngineStacks::new(&config.stack)),
+            exception_handlers: RwLock::new(ExceptionHandlerRegistry::default()),
         }
     }
 

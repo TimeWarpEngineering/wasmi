@@ -170,7 +170,7 @@ use wasmi_ir as ir;
 /// Defines some errors that may occur upon interaction with Wasmi.
 pub mod errors {
     pub use super::{
-        engine::EnforcedLimitsError,
+        engine::{EnforcedLimitsError, UncaughtExceptionError},
         error::ErrorKind,
         func::FuncError,
         ir::Error as IrError,

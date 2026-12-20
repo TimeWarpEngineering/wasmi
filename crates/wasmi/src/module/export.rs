@@ -94,9 +94,9 @@ impl ExternIdx {
             wasmparser::ExternalKind::Table => Ok(ExternIdx::Table(TableIdx(index))),
             wasmparser::ExternalKind::Memory => Ok(ExternIdx::Memory(MemoryIdx(index))),
             wasmparser::ExternalKind::Global => Ok(ExternIdx::Global(GlobalIdx::from(index))),
-            wasmparser::ExternalKind::Tag => {
-                panic!("wasmi does not support the `exception-handling` Wasm proposal")
-            }
+            wasmparser::ExternalKind::Tag => Err(Error::from(
+                crate::engine::TranslationError::UnsupportedExceptionForm("tag export"),
+            )),
         }
     }
 }

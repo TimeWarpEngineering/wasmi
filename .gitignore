@@ -8,3 +8,15 @@ spec/target
 **/fuzz/artifacts/
 **/fuzz/crash-inputs/
 **/fuzz/Cargo.lock
+
+# VS Code settings: Peacock rewrites this file; vscode-window-icon --fix writes it locally (not tracked)
+.vscode/settings.json
+
+# Per-user tool state (XDG .local/, e.g. gh device-id; local; not product)
+.local/
+# AOT dev CLI (self-install output; local; not product)
+bin/dev
+# AOT dev CLI debug companion (self-install output; local; not product)
+bin/dev.dbg
+# AOT dev CLI on Windows (self-install output; local; not product)
+bin/dev.exe

@@ -1,4 +1,4 @@
-use super::{ControlFrame, ControlFrameKind, FuncTranslator, LocalIdx};
+use super::{ControlFrame, ControlFrameKind, FuncTranslator, LocalIdx, PendingTryTable};
 use crate::{
     Error,
     F32,
@@ -29,7 +29,7 @@ use crate::{
             },
         },
     },
-    ir::Op,
+    ir::{BoundedSlotSpan, Op},
     module::{
         self,
         MemoryIdx,
@@ -38,6 +38,7 @@ use crate::{
         init_expr::{EmptyEvalContext, Eval},
     },
 };
+use alloc::vec::Vec;
 use wasmparser::VisitOperator;
 
 macro_rules! impl_visit_operator {
@@ -62,6 +63,20 @@ macro_rules! impl_visit_operator {
     ( @wide_arithmetic $($rest:tt)* ) => {
         impl_visit_operator!(@@skipped $($rest)*);
     };
+    ( @exceptions $($rest:tt)* ) => {
+        impl_visit_operator!(@@skipped $($rest)*);
+    };
+    ( @legacy_exceptions $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $_ann:tt $($rest:tt)* ) => {
+        // The legacy exception-handling instructions are outside of the supported subset.
+        fn $visit(&mut self $($(, $arg: $argty)*)?) -> Self::Output {
+            $( $( let _ = $arg; )* )?
+            Err(module::exception_form_error(
+                self.engine().config().get_exceptions(),
+                concat!("legacy `", stringify!($op), "` instruction"),
+            ))
+        }
+        impl_visit_operator!($($rest)*);
+    };
     ( @@skipped $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $_ann:tt $($rest:tt)* ) => {
         // We skip Wasm operators that we already implement manually.
         impl_visit_operator!($($rest)*);
@@ -78,6 +93,66 @@ macro_rules! impl_visit_operator {
 }
 
 impl FuncTranslator {
+    /// Translates the landing pad of a `catch` clause of `tag` branching to `label`.
+    ///
+    /// Returns the byte position of the landing pad.
+    ///
+    /// # Note
+    ///
+    /// - A landing pad loads the payload of the caught exception into temporaries
+    ///   and then branches to `label` the same way as a Wasm `br` does.
+    /// - `label` is relative to the control frames enclosing the `try_table`.
+    /// - The operand stack and reachability are unchanged afterwards.
+    fn translate_catch_pad(&mut self, tag: u32, label: u32) -> Result<u32, Error> {
+        debug_assert!(self.reachable);
+        let pad = self.instrs.op_boundary()?;
+        let height = self.stack.height();
+        let tag_ty = *self.module.get_type_of_tag(tag);
+        let results = self.stack.next_temp_slots();
+        let mut len_cells: u16 = 0;
+        let params = self
+            .engine()
+            .resolve_func_type(&tag_ty, |ty| ty.params().to_vec());
+        for ty in params {
+            self.stack.push_temp(ty, Allocation::None)?;
+            len_cells = len_cells
+                .checked_add(crate::engine::translator::utils::required_cells_for_ty(ty))
+                .ok_or(crate::engine::TranslationError::AllocatedTooManySlots)?;
+        }
+        if len_cells != 0 {
+            self.instrs
+                .encode_op(Op::exception_payload(BoundedSlotSpan::new(
+                    results, len_cells,
+                )))?;
+        }
+        self.visit_br(label)?;
+        self.stack.trunc(height);
+        self.reachable = true;
+        Ok(pad)
+    }
+
+    /// Finishes the `try_table` whose `end` is translated next.
+    ///
+    /// This records one [`ExceptionHandler`] per `catch` clause covering the `try_table` body.
+    ///
+    /// [`ExceptionHandler`]: crate::engine::ExceptionHandler
+    fn finish_try_table(&mut self) -> Result<(), Error> {
+        let Some(try_table) = self.try_tables.pop() else {
+            unreachable!("missing pending `try_table`")
+        };
+        let end = self.instrs.op_boundary()?;
+        for (tag, pad) in try_table.catches {
+            self.exception_handlers
+                .push(crate::engine::ExceptionHandler {
+                    start: try_table.start,
+                    end,
+                    tag,
+                    pad,
+                });
+        }
+        Ok(())
+    }
+
     /// Called when translating an unsupported Wasm operator.
     ///
     /// # Note
@@ -116,6 +191,7 @@ impl<'a> VisitOperator<'a> for FuncTranslator {
 
     #[inline(never)]
     fn visit_block(&mut self, block_ty: wasmparser::BlockType) -> Self::Output {
+        module::check_block_type(block_ty)?;
         if !self.reachable {
             self.stack.push_unreachable(ControlFrameKind::Block)?;
             return Ok(());
@@ -131,6 +207,7 @@ impl<'a> VisitOperator<'a> for FuncTranslator {
 
     #[inline(never)]
     fn visit_loop(&mut self, block_ty: wasmparser::BlockType) -> Self::Output {
+        module::check_block_type(block_ty)?;
         if !self.reachable {
             self.stack.push_unreachable(ControlFrameKind::Loop)?;
             return Ok(());
@@ -150,6 +227,7 @@ impl<'a> VisitOperator<'a> for FuncTranslator {
 
     #[inline(never)]
     fn visit_if(&mut self, block_ty: wasmparser::BlockType) -> Self::Output {
+        module::check_block_type(block_ty)?;
         if !self.reachable {
             self.stack.push_unreachable(ControlFrameKind::If)?;
             return Ok(());
@@ -238,7 +316,78 @@ impl<'a> VisitOperator<'a> for FuncTranslator {
     }
 
     #[inline(never)]
+    fn visit_try_table(&mut self, try_table: wasmparser::TryTable) -> Self::Output {
+        module::check_try_table(&try_table, self.engine().config().get_exceptions())?;
+        if !self.reachable {
+            self.stack.push_unreachable(ControlFrameKind::Block)?;
+            return Ok(());
+        }
+        let block_ty = BlockType::new(try_table.ty, &self.module);
+        let len_params = block_ty.len_params(self.engine());
+        self.preserve_all_locals(len_params.into())?;
+        self.preserve_temp_regs(len_params.into())?;
+        let mut catches = Vec::with_capacity(try_table.catches.len());
+        if !try_table.catches.is_empty() {
+            // Note: the landing pads are placed in front of the `try_table` body
+            //       and the regular control flow branches over them.
+            let body_label = self.instrs.new_label();
+            self.encode_br(body_label)?;
+            for catch in &try_table.catches {
+                let wasmparser::Catch::One { tag, label } = *catch else {
+                    unreachable!("unsupported `catch` clause must have been rejected: {catch:?}")
+                };
+                let pad = self.translate_catch_pad(tag, label)?;
+                catches.push((tag, pad));
+            }
+            self.instrs.pin_label(body_label)?;
+        }
+        let start = self.instrs.op_boundary()?;
+        let end_label = self.instrs.new_label();
+        self.stack.push_block(block_ty, end_label)?;
+        self.try_tables.push(PendingTryTable {
+            control_height: self.stack.control_height(),
+            start,
+            catches,
+        });
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn visit_throw(&mut self, tag_index: u32) -> Self::Output {
+        if !self.engine().config().get_exceptions() {
+            return Err(module::exception_form_error(false, "throw"));
+        }
+        bail_unreachable!(self);
+        let tag_ty = self.module.get_type_of_tag(tag_index);
+        let len_params = self
+            .engine()
+            .resolve_func_type(tag_ty, FuncType::len_params);
+        let values = self.copy_operands_to_temp(len_params, 0)?;
+        for _ in 0..len_params {
+            self.stack.pop();
+        }
+        self.instrs.encode_op(Op::throw(values, tag_index))?;
+        self.reachable = false;
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn visit_throw_ref(&mut self) -> Self::Output {
+        Err(module::exception_form_error(
+            self.engine().config().get_exceptions(),
+            "throw_ref",
+        ))
+    }
+
+    #[inline(never)]
     fn visit_end(&mut self) -> Self::Output {
+        if self
+            .try_tables
+            .last()
+            .is_some_and(|try_table| try_table.control_height == self.stack.control_height())
+        {
+            self.finish_try_table()?;
+        }
         match self.stack.pop_control() {
             ControlFrame::Block(frame) => self.translate_end_block(frame),
             ControlFrame::Loop(frame) => self.translate_end_loop(frame),
@@ -1561,12 +1710,14 @@ impl<'a> VisitOperator<'a> for FuncTranslator {
 
     #[inline(never)]
     fn visit_typed_select(&mut self, ty: wasmparser::ValType) -> Self::Output {
+        module::check_val_type(ty)?;
         let type_hint = WasmiValueType::from(ty).into_inner();
         self.translate_select(Some(type_hint))
     }
 
     #[inline(never)]
     fn visit_ref_null(&mut self, ty: wasmparser::HeapType) -> Self::Output {
+        module::check_heap_type(ty)?;
         bail_unreachable!(self);
         let type_hint = WasmiValueType::from(ty).into_inner();
         let null = match type_hint {

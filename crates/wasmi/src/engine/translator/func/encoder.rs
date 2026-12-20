@@ -491,6 +491,23 @@ impl OpEncoder {
         Ok(())
     }
 
+    /// Returns the byte position at which the next [`Op`] is encoded.
+    ///
+    /// # Note
+    ///
+    /// Commits the staged [`Op`] if any and pads to [`Op`] alignment first, so that the
+    /// returned position is the start of the next [`Op`] and covers the padding of the last.
+    ///
+    /// # Errors
+    ///
+    /// If the position does not fit into a `u32`.
+    pub fn op_boundary(&mut self) -> Result<u32, Error> {
+        self.commit_staged_if_any()?;
+        self.pad_to_op_alignment()?;
+        u32::try_from(usize::from(self.ops.next_pos()))
+            .map_err(|_| Error::from(TranslationError::BranchOffsetOutOfBounds))
+    }
+
     /// Returns an iterator yielding all encoded [`Op`]s of the [`OpEncoder`] as bytes.
     pub fn encoded_ops(&self) -> &[u8] {
         debug_assert!(self.staged.is_none());
