@@ -18,19 +18,7 @@ Gates (this tree):
 - Test files — none added or edited; the change is a CI workflow line with no C# test coverage.
 - `ganda repo audit --fix` — passed: 40 passed, 0 failed, 1 warning (`ci-code-coverage`: the .NET CI test run does not collect coverage; predates this change). `--fix` changed no files.
 
-### Fix pass 3 (CI cancelled, 2026-12-21)
-
-The findings name `Detect Stackoverflow (macos-latest)` as cancelled on PR #4, run 50785670700 (attempt 2), at head 04ab43fb. This change did not cause that failure. The run's annotation reads "The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice that macOS arm64 runners face capacity limits. The job never started, so it ran no steps and has no log. Every other check in that run passed, including `Coverage` (Codecov skipped, `code-coverage-report` archived), `Audit` and `Cargo Deny`.
-
-No product change in this pass. The task limits the diff to the one Codecov line, so changing the macOS job is out of scope. This pass merges `origin/timewarp` into the branch, which brings in two kanban-only land commits. After the merge, `git diff origin/timewarp` still shows only the one added line in `.github/workflows/rust.yml`. Pushing the merge gives CI a fresh run. If macOS runners are still short on capacity, a person can rerun that job.
-
-Gates (fix pass 3 tree):
-
-- `./bin/dev build`: passed, 0 errors (1 warning: NuGet found no project to restore, which predates this change).
-- Test files: none added or edited. The change is a CI workflow line with no C# test coverage.
-- `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, which predates this change). `--fix` changed no files.
-
-## Review
+### Review
 
 Round 1 (general, effort 1) was clean. There were zero bugs, suggestions or nits and no open, fixed or wontfix findings. The single added condition matches the task and the restated goal. PR CI still needs to confirm a green Coverage job and the uploaded artifact. The host records the review in `review/review-framework.md`, `review/round-1/merged.md` and `review/round-1/verdict.json`.
 
@@ -69,6 +57,18 @@ Gates (fix pass 2 tree):
 - `./bin/dev build`: passed, 0 errors (1 warning: NuGet found no project to restore, which predates this change).
 - Test files: none added or edited. The change is a CI workflow line with no C# test coverage.
 - `cargo deny check advisories` (local spot check of the failed CI check): `advisories ok`.
+- `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, which predates this change). `--fix` changed no files.
+
+## Fix pass 3 (CI cancelled, 2026-12-21)
+
+The findings name `Detect Stackoverflow (macos-latest)` as cancelled on PR #4, run 50785670700 (attempt 2), at head 04ab43fb. This change did not cause that failure. The run's annotation reads "The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice that macOS arm64 runners face capacity limits. The job never started, so it ran no steps and has no log. Every other check in that run passed, including `Coverage` (Codecov skipped, `code-coverage-report` archived), `Audit` and `Cargo Deny`.
+
+No product change in this pass. The task limits the diff to the one Codecov line, so changing the macOS job is out of scope. This pass merges `origin/timewarp` into the branch, which brings in two kanban-only land commits. After the merge, `git diff origin/timewarp` still shows only the one added line in `.github/workflows/rust.yml`. Pushing the merge gives CI a fresh run. If macOS runners are still short on capacity, a person can rerun that job.
+
+Gates (fix pass 3 tree):
+
+- `./bin/dev build`: passed, 0 errors (1 warning: NuGet found no project to restore, which predates this change).
+- Test files: none added or edited. The change is a CI workflow line with no C# test coverage.
 - `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, which predates this change). `--fix` changed no files.
 
 ## Review
