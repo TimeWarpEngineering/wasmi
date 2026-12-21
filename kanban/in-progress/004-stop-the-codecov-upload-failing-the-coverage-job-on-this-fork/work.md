@@ -22,6 +22,8 @@ Gates (this tree):
 
 Round 1 (general, effort 1) was clean. There were zero bugs, suggestions or nits and no open, fixed or wontfix findings. The single added condition matches the task and the restated goal. PR CI still needs to confirm a green Coverage job and the uploaded artifact. The host records the review in `review/review-framework.md`, `review/round-1/merged.md` and `review/round-1/verdict.json`.
 
+Round 2 (general, effort 1) was clean. Across both rounds there were zero bugs, suggestions or nits and zero open, fixed or wontfix findings. The Cargo files match the merged task 003 base and the workflow is unchanged since round 1. PR #4 run 50778633313 confirmed that Coverage passed, Codecov was skipped and the report was archived. This resolves the earlier checklist question. The recorded local advisory check passed after the base merge. CI on the merged branch remains unconfirmed. See `review/round-2/merged.md` and `review/round-2/verdict.json` for the host's review record.
+
 ### How to validate
 
 Smoke: open this task's pull request and look at the `Coverage` job of the `Rust - Continuous Integration` run.
@@ -60,12 +62,14 @@ Gates (fix pass 2 tree):
 ## Review
 
 - Round 1: Done
-
+- Round 2: Done
 ## Notes
 
 - The second checklist item (Coverage green on the PR, artifact uploaded) can only be confirmed after the host opens the PR and CI runs; it is left unticked for the review/merge gate.
 
 ## Session
+
+- Round 2 general review by Codex, effort 1, session 01a29840-fa3f-7940-854c-11b7c7e22257, uncapped, 2026-12-21.
 
 - General review by Codex, effort 1, session 01a2981a-7724-7451-b244-14bb682f333d, uncapped, 2026-12-21.
 
