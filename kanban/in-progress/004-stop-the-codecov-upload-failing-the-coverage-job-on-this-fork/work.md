@@ -33,3 +33,7 @@ Expect:
 ## Notes
 
 - The second checklist item (Coverage green on the PR, artifact uploaded) can only be confirmed after the host opens the PR and CI runs; it is left unticked for the review/merge gate.
+
+## Session
+
+- Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session edc61783-443d-4b66-b1fd-e803e8fce35e, max-turns 500, Done — 2026-12-21T10:16:22Z
