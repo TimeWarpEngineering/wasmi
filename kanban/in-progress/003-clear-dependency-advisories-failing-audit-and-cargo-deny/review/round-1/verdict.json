@@ -1,0 +1,8 @@
+{
+  "round": 1,
+  "reviewer": {
+    "profile": "reviewer-codex",
+    "model": "gpt-6.3-astra"
+  },
+  "result": {"summary":"Round 1 review passed with no findings. The dependency updates match task 003 and its restatement. Recorded local audit, Cargo Deny, MSRV, Clippy and workspace tests passed. PR CI confirmation remains outstanding, including spec tests excluded locally. Recorded the clean disposition in work.md and left it unstaged for the host.","oracleResult":"Done","detail":"","headCommit":"7a473911a87ad9bb86f5203243596ed6ea7a5f06","findings":[],"axes":[{"axis":"general","prose":"Reviewed the manifest and lockfile changes against the task, dependency paths, CI workflow and recorded validation. Wasmtime resolves to 50.0.5 and remains isolated to optional fuzz tooling. The affected transitive dependencies are updated without advisory suppressions or changes to shipped APIs, feature defaults or MSRV. The recorded checks adequately cover the change. No findings."}],"evidence":[]}
+}

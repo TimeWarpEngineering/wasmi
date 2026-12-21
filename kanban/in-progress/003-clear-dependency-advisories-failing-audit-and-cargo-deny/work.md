@@ -11,6 +11,10 @@
 - `Audit` and `Cargo Deny` pass on this task's pull request. The other jobs that pass today still pass.
 - Checklist: compare with upstream `main`; update the lockfile; bump `wasmtime` and fix the fuzz crate; record which advisories reached shipped crates; confirm `Audit` and `Cargo Deny` green on the pull request.
 
+## Review
+
+- Round 1: Done
+
 ## Notes
 
 - Upstream `wasmi-labs/wasmi` `main` already fixed this on its v2 line before Wasmi 3.0 work began: #2065 (`wasmtime` 47.0.3 -> 50.0.1), #2115 (-> 50.0.2), #2150 (-> 50.0.4), and #2149 (`serde_json` 1.0.151 -> 1.0.157 in `Cargo.lock`). None of them touched fuzz code. Later upstream commits (#2177 `wasmtime` 51.0.2, #2182 WASI 41.0.4) sit on the 3.0 line with MSRV 1.95, so this task does not take them.
@@ -58,6 +62,12 @@ Gates run on this tree:
 - `cargo +nightly-2026-06-25 clippy --workspace --locked --all-features -- -D warnings`: passed. `fuzz/` `cargo clippy --locked -- -D warnings`: passed.
 - `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, already there and not touched by this change). `--fix` changed no files.
 
+### Review disposition
+
+Round 1 (general, effort 1) was clean. Zero bugs, suggestions or nits and zero open, fixed or waived findings. The dependency updates match the task and its restatement. The recorded local checks cover the changed dependencies. PR CI still needs to confirm Audit, Cargo Deny and the remaining jobs, including the spec tests excluded locally. The host records this review in `review/review-framework.md`, `review/round-1/merged.md` and `review/round-1/verdict.json`.
+
 ## Session
 
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 86691c3b-46a0-446c-be8d-bd2a191fc577, max-turns 500, Done — 2026-12-21T07:34:38Z
+- Round 1 general reviewer, Codex, effort 1, session 01a29786-6739-7c03-b80b-bcb1c9948b54, uncapped. Read-only dependency search by inspect (gpt-6-luna).
+- Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-21T07:36:04Z
