@@ -57,3 +57,7 @@ Gates run on this tree:
 - `cargo +1.86.0 check --workspace --exclude wasmi_fuzz --exclude fuzz` (MSRV job): passed.
 - `cargo +nightly-2026-06-25 clippy --workspace --locked --all-features -- -D warnings`: passed. `fuzz/` `cargo clippy --locked -- -D warnings`: passed.
 - `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, already there and not touched by this change). `--fix` changed no files.
+
+## Session
+
+- Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 86691c3b-46a0-446c-be8d-bd2a191fc577, max-turns 500, Done — 2026-12-21T07:34:38Z
