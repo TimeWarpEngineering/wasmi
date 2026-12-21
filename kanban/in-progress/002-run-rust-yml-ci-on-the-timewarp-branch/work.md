@@ -30,3 +30,7 @@ Gates:
 - `./bin/dev build` (after `dotnet run --file tools/dev-cli/dev.cs -- self-install`, since `./bin/dev` was missing): exit 0, Build completed successfully.
 - Test files: none added or edited; the change is workflow YAML only, and no test file covers it.
 - `ganda repo audit --fix`: exit 0, 40 passed, 0 failed, 1 warning (ci-code-coverage: the CI test run does not collect .NET code coverage, which predates this change); --fix changed no files.
+
+## Session
+
+- Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 48f0cf62-b946-4fb2-8585-cb802e109cfe, max-turns 500, Done — 2026-12-21T00:05:16Z
