@@ -518,6 +518,7 @@ jobs:
         run: |
           cargo tarpaulin --verbose --all-features --workspace --timeout 180 --engine llvm --out xml
       - name: Upload to codecov.io
+        if: github.repository == 'wasmi-labs/wasmi'
         uses: codecov/codecov-action@v7.0.0
         with:
           use_oidc: true
