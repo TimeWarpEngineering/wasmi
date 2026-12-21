@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] Add `timewarp` to both branch filters in `rust.yml`.
+- [x] Add `timewarp` to both branch filters in `rust.yml`.
 - [ ] Confirm the task's own pull request against `timewarp` reports checks.
 
 ## Session
