@@ -44,6 +44,12 @@ The fix for this fork is the lockfile, which applies to `wasmi_cli` and to build
 
 The `Audit` and `Cargo Deny` jobs failed because the lockfile still held upstream's v2.0.0 dependency set: `wasmtime` 47.0.3 (48 advisories), `serde_json` 1.0.151, `rustix` 1.1.4, `cap-primitives` 3.4.5, and yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17. Upstream `wasmi-labs/wasmi` fixed this on its v2 line (#2065, #2115, #2150, #2149), and this change makes the same bumps. The fuzz-only `wasmtime` dependency goes from `47.0.3` to `50.0.4` (it resolves 50.0.5, a patched line per RUSTSEC-2026-0638), and `cargo update` takes the fixed `serde_json`, `rustix`, `cap-primitives`, `serde*` and `pin-project-lite` releases. No fuzz code changes were needed, no advisory is ignored, and the shipped crates still build on MSRV 1.86. Only `Cargo.toml` and `Cargo.lock` change. `rustix` and `cap-primitives` reached the published `wasmi_wasi` (and `wasmi_cli`) through `wasi-common`. `serde_json` reached only bench dev-dependencies, and `wasmtime` only the unpublished fuzz crate.
 
+### CI on the pull request (fix pass 2)
+
+- PR #3, head `934fb42a`, run 50752646561 (attempt 2): `Audit` and `Cargo Deny` pass. `Build`, `Clippy`, `Miri`, `Miri (spec)`, `Test (ubuntu-latest)`, `Test (windows-latest)`, `Test (Address Sanitizer)`, all three `Fuzz` jobs, `uDeps`, `Documentation`, `Formatting`, `Cfg Policy`, MSRV and all three `Detect Stackoverflow` jobs pass. `Test (macos-latest)` was still queued when this was written.
+- The one red check is `Coverage`. `cargo tarpaulin` succeeds. The `codecov/codecov-action` upload step then fails with `Upload queued for processing failed: {"message":"Repository not found"}` because Codecov does not know the `TimeWarpEngineering/wasmi` fork, and `fail_ci_if_error: true` fails the job. The base branch fails the same way (run 50752633647 on `timewarp` head `a5905ba9`, same error). This change did not cause it.
+- task.md lists this failure as out of scope ("needs a separate decision (register the fork or drop the upload)"). This pass leaves `.github/workflows/rust.yml` as it is. Unblocking the walk needs that decision: register the fork on Codecov, or file a task that drops the upload or sets `fail_ci_if_error: false`. A person could instead merge PR #3 with `Coverage` red.
+
 ### How to validate
 
 Smoke:
@@ -61,6 +67,7 @@ Gates run on this tree:
 - `cargo +1.86.0 check --workspace --exclude wasmi_fuzz --exclude fuzz` (MSRV job): passed.
 - `cargo +nightly-2026-06-25 clippy --workspace --locked --all-features -- -D warnings`: passed. `fuzz/` `cargo clippy --locked -- -D warnings`: passed.
 - `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, already there and not touched by this change). `--fix` changed no files.
+- Fix pass 2 (only kanban markdown changed: CI note added, last checklist item ticked): `./bin/dev build` passed (0 errors, the same restore warning). No test files touched. `ganda repo audit --fix` passed, 40 passed, 0 failed, the same 1 warning, and changed no files.
 
 ### Review disposition
 

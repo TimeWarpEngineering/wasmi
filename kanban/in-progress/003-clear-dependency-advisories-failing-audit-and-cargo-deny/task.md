@@ -32,7 +32,7 @@ What `cargo audit` reported on run 50700335465:
 - [x] Update the lockfile for the crates with compatible fixed releases.
 - [x] Bump `wasmtime` to a patched line and fix the fuzz crate if it breaks.
 - [x] Record which advisories reached shipped crates.
-- [ ] Confirm `Audit` and `Cargo Deny` are green on the pull request.
+- [x] Confirm `Audit` and `Cargo Deny` are green on the pull request.
 
 ## Session
 
