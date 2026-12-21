@@ -96,9 +96,3 @@ Gates (fix pass 3 tree):
 2026-12-21: A person needs to merge PR #3 (task 003) or PR #4 by hand to break the deadlock. PR #4 fails only `Audit` and `Cargo Deny`, from lockfile advisories that PR #3 fixes. PR #3 fails only `Coverage`, which PR #4 fixes. After PR #3 merges, merge `timewarp` into this branch and resume. https://github.com/TimeWarpEngineering/wasmi/pull/3
 
 - https://github.com/TimeWarpEngineering/wasmi/pull/3
-
-## Parked
-
-2026-12-21 at ci: budget exhausted on ci--Red-->implement
-
-No failing command output.
