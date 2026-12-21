@@ -46,6 +46,17 @@ No product change in this pass. Repeating task 003's `Cargo.lock` bumps here wou
 
 Gates (fix pass 1 tree): `./bin/dev build` passed with 0 errors. No test files were added or edited. `ganda repo audit --fix` passed with 40 passed, 0 failed and 1 warning (`ci-code-coverage`, which predates this change), and `--fix` changed no files.
 
+## Fix pass 2 (Cargo Deny red, 2026-12-21)
+
+The findings name `Cargo Deny` red on PR #4, run 50778633313 at head ba460512. That failure came from the lockfile advisories that task 003 fixes. PR #3 has now merged into `timewarp` (b387f544), so this pass merges `origin/timewarp` into the task branch. That brings in task 003's `Cargo.lock` and `Cargo.toml` bumps. The merge was clean. After it, `git diff origin/timewarp` shows only the one added line in `.github/workflows/rust.yml`. No other product change.
+
+Gates (fix pass 2 tree):
+
+- `./bin/dev build`: passed, 0 errors (1 warning: NuGet found no project to restore, which predates this change).
+- Test files: none added or edited. The change is a CI workflow line with no C# test coverage.
+- `cargo deny check advisories` (local spot check of the failed CI check): `advisories ok`.
+- `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, which predates this change). `--fix` changed no files.
+
 ## Review
 
 - Round 1: Done
@@ -61,6 +72,7 @@ Gates (fix pass 1 tree): `./bin/dev build` passed with 0 errors. No test files w
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session edc61783-443d-4b66-b1fd-e803e8fce35e, max-turns 500, Done — 2026-12-21T10:16:22Z
 - Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-21T10:17:18Z
 - Implement oracle: implement-fix-2 by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 5815c52f-7dab-4333-8d44-d8bfa4aac3ec, max-turns 500, Blocked — 2026-12-21T10:37:36Z
+- Implement oracle: implement-fix-2 by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 6e8418cc-7711-4433-85fe-45338b60771f, max-turns 500, Done — 2026-12-21T10:58:26Z
 
 ## Blocked
 
