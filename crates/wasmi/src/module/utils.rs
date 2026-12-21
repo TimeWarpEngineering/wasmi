@@ -1,6 +1,199 @@
-use crate::{FuncType, GlobalType, MemoryType, Mutability, RefType, TableType, ValType};
+use crate::{
+    Error,
+    FuncType,
+    GlobalType,
+    MemoryType,
+    Mutability,
+    RefType,
+    TableType,
+    ValType,
+    engine::TranslationError,
+};
 use core::fmt;
 use wasmparser::AbstractHeapType;
+
+/// Returns an error if Wasmi cannot represent the Wasm reference type `ref_type`.
+///
+/// # Note
+///
+/// This rejects `exnref`, which Wasm validation admits once the
+/// `exception-handling` proposal is enabled but which Wasmi does not support.
+pub fn check_ref_type(ref_type: wasmparser::RefType) -> Result<(), Error> {
+    match ref_type {
+        wasmparser::RefType::FUNCREF | wasmparser::RefType::EXTERNREF => Ok(()),
+        unsupported => Err(Error::from(TranslationError::unsupported_value_type(
+            wasmparser::ValType::Ref(unsupported),
+        ))),
+    }
+}
+
+/// Returns an error if Wasmi cannot represent the Wasm heap type `heap_type` as nullable reference.
+pub fn check_heap_type(heap_type: wasmparser::HeapType) -> Result<(), Error> {
+    match wasmparser::RefType::new(true, heap_type) {
+        Some(ref_type) => check_ref_type(ref_type),
+        None => Err(Error::from(TranslationError::UnsupportedExceptionForm(
+            "unrepresentable heap type",
+        ))),
+    }
+}
+
+/// Returns an error if Wasmi cannot represent the Wasm value type `value_type`.
+pub fn check_val_type(value_type: wasmparser::ValType) -> Result<(), Error> {
+    match value_type {
+        wasmparser::ValType::Ref(ref_type) => check_ref_type(ref_type),
+        _ => Ok(()),
+    }
+}
+
+/// Returns an error if Wasmi cannot represent any of the types of `func_type`.
+pub fn check_func_type(func_type: &wasmparser::FuncType) -> Result<(), Error> {
+    for ty in func_type.params().iter().chain(func_type.results()) {
+        check_val_type(*ty)?;
+    }
+    Ok(())
+}
+
+/// Returns an error if Wasmi cannot represent the Wasm block type `block_type`.
+pub fn check_block_type(block_type: wasmparser::BlockType) -> Result<(), Error> {
+    match block_type {
+        wasmparser::BlockType::Type(ty) => check_val_type(ty),
+        wasmparser::BlockType::Empty | wasmparser::BlockType::FuncType(_) => Ok(()),
+    }
+}
+
+/// Returns an error if `try_table` lies outside the `exception-handling` subset Wasmi supports.
+///
+/// # Note
+///
+/// - Wasmi supports plain tagged `catch` clauses only.
+/// - `enabled` tells whether the `exception-handling` proposal is enabled.
+pub fn check_try_table(try_table: &wasmparser::TryTable, enabled: bool) -> Result<(), Error> {
+    if !enabled {
+        return Err(exception_form_error(false, "try_table"));
+    }
+    check_block_type(try_table.ty)?;
+    for catch in &try_table.catches {
+        let form = match catch {
+            wasmparser::Catch::One { .. } => continue,
+            wasmparser::Catch::OneRef { .. } => "catch_ref clause",
+            wasmparser::Catch::All { .. } => "catch_all clause",
+            wasmparser::Catch::AllRef { .. } => "catch_all_ref clause",
+        };
+        return Err(exception_form_error(true, form));
+    }
+    Ok(())
+}
+
+/// Returns an error if `payload` uses Wasm types or exception forms outside Wasmi's subset.
+///
+/// # Note
+///
+/// - This mirrors the checks that [`Module::new`] applies while it parses and translates.
+/// - `exceptions` tells whether the `exception-handling` proposal is enabled.
+///
+/// [`Module::new`]: crate::Module::new
+#[cfg(feature = "validate")]
+pub fn check_payload(payload: &wasmparser::Payload, exceptions: bool) -> Result<(), Error> {
+    use wasmparser::{ExternalKind, Payload, TypeRef};
+    match payload {
+        Payload::TypeSection(section) => {
+            for rec_group in section.clone() {
+                for sub_type in rec_group?.into_types() {
+                    if let wasmparser::CompositeInnerType::Func(func_type) =
+                        &sub_type.composite_type.inner
+                    {
+                        check_func_type(func_type)?;
+                    }
+                }
+            }
+        }
+        Payload::ImportSection(section) => {
+            for import in section.clone() {
+                match import?.ty {
+                    TypeRef::Tag(_) => return Err(exception_form_error(exceptions, "tag import")),
+                    TypeRef::Global(ty) => check_val_type(ty.content_type)?,
+                    TypeRef::Table(ty) => check_ref_type(ty.element_type)?,
+                    TypeRef::Func(_) | TypeRef::Memory(_) => {}
+                }
+            }
+        }
+        Payload::TableSection(section) => {
+            for table in section.clone() {
+                check_ref_type(table?.ty.element_type)?;
+            }
+        }
+        Payload::GlobalSection(section) => {
+            for global in section.clone() {
+                check_val_type(global?.ty.content_type)?;
+            }
+        }
+        Payload::ElementSection(section) => {
+            for element in section.clone() {
+                if let wasmparser::ElementItems::Expressions(ref_type, _) = element?.items {
+                    check_ref_type(ref_type)?;
+                }
+            }
+        }
+        Payload::ExportSection(section) => {
+            for export in section.clone() {
+                if let ExternalKind::Tag = export?.kind {
+                    return Err(exception_form_error(exceptions, "tag export"));
+                }
+            }
+        }
+        Payload::CodeSectionEntry(body) => check_func_body(body, exceptions)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Returns an error if the function `body` uses Wasm types or exception forms outside Wasmi's subset.
+#[cfg(feature = "validate")]
+fn check_func_body(body: &wasmparser::FunctionBody, exceptions: bool) -> Result<(), Error> {
+    use wasmparser::Operator;
+    for local in body.get_locals_reader()? {
+        let (_, ty) = local?;
+        check_val_type(ty)?;
+    }
+    let mut reader = body.get_operators_reader()?;
+    while !reader.eof() {
+        match reader.read()? {
+            Operator::Block { blockty } | Operator::Loop { blockty } | Operator::If { blockty } => {
+                check_block_type(blockty)?
+            }
+            Operator::TryTable { try_table } => check_try_table(&try_table, exceptions)?,
+            Operator::Throw { .. } if !exceptions => {
+                return Err(exception_form_error(false, "throw"));
+            }
+            Operator::ThrowRef => return Err(exception_form_error(exceptions, "throw_ref")),
+            Operator::Try { .. }
+            | Operator::Catch { .. }
+            | Operator::CatchAll
+            | Operator::Rethrow { .. }
+            | Operator::Delegate { .. } => {
+                return Err(exception_form_error(
+                    exceptions,
+                    "legacy exception instruction",
+                ));
+            }
+            Operator::TypedSelect { ty } => check_val_type(ty)?,
+            Operator::RefNull { hty } => check_heap_type(hty)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Returns the error for a Wasm `exception-handling` construct.
+///
+/// - If `enabled` is `false` the proposal is disabled.
+/// - Otherwise `form` lies outside the subset that Wasmi supports.
+pub fn exception_form_error(enabled: bool, form: &'static str) -> Error {
+    match enabled {
+        true => Error::from(TranslationError::UnsupportedExceptionForm(form)),
+        false => Error::from(TranslationError::ExceptionsDisabled),
+    }
+}
 
 /// Debug-formats the wrapped value if the `debug` crate feature is enabled.
 ///

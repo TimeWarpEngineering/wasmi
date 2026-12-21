@@ -158,6 +158,10 @@ define_ident!(
     ReturnCallInternal: return_call_internal,
     ReturnCallImported: return_call_imported,
 
+    Throw: throw,
+    ExceptionPayload: exception_payload,
+    Tag: tag,
+
     Clz: clz,
     Ctz: ctz,
     Popcnt: popcnt,

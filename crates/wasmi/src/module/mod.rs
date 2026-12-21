@@ -32,7 +32,14 @@ pub(crate) use self::{
     data::{DataSegment, DataSegments, InitDataSegment, PassiveDataSegmentBytes},
     element::ElementSegment,
     init_expr::ConstExpr,
-    utils::WasmiValueType,
+    utils::{
+        WasmiValueType,
+        check_block_type,
+        check_heap_type,
+        check_try_table,
+        check_val_type,
+        exception_form_error,
+    },
 };
 use crate::{
     Engine,
@@ -82,6 +89,7 @@ struct ModuleHeaderInner {
     memories: Box<[MemoryType]>,
     globals: Box<[GlobalType]>,
     globals_init: Box<[ConstExpr]>,
+    tags: Box<[DedupFuncType]>,
     exports: Map<Box<str>, ExternIdx>,
     start: Option<FuncIdx>,
     engine_funcs: EngineFuncSpan,
@@ -108,6 +116,15 @@ impl ModuleHeader {
     /// Returns the [`FuncType`] of the indexed function.
     pub fn get_type_of_func(&self, func_idx: FuncIdx) -> &DedupFuncType {
         &self.inner.funcs[func_idx.into_u32() as usize]
+    }
+
+    /// Returns the payload [`FuncType`] of the tag at `tag_idx`.
+    ///
+    /// # Panics
+    ///
+    /// If `tag_idx` is out of bounds.
+    pub fn get_type_of_tag(&self, tag_idx: u32) -> &DedupFuncType {
+        &self.inner.tags[tag_idx as usize]
     }
 
     /// Returns the [`GlobalType`] of the indexed global variable.
@@ -296,9 +313,16 @@ impl Module {
     #[cfg(feature = "validate")]
     pub fn validate(engine: &Engine, wasm: &[u8]) -> Result<(), Error> {
         let mut validator = Validator::new_with_features(engine.config().wasm_features());
+        let exceptions = engine.config().get_exceptions();
         for payload in Parser::new(0).parse_all(wasm) {
             let payload = payload?;
-            if let ValidPayload::Func(func_to_validate, func_body) = validator.payload(&payload)? {
+            let valid = validator.payload(&payload)?;
+            if exceptions {
+                // Note: only the `exception-handling` proposal admits Wasm that
+                //       `Module::new` must reject although it is valid.
+                utils::check_payload(&payload, exceptions)?;
+            }
+            if let ValidPayload::Func(func_to_validate, func_body) = valid {
                 func_to_validate
                     .into_validator(FuncValidatorAllocations::default())
                     .validate(&func_body)?;

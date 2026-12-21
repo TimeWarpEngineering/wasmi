@@ -32,6 +32,25 @@ macro_rules! impl_visit_operator_for_fuel_metering {
     ( @relaxed_simd $($rest:tt)* ) => {
         impl_visit_operator_for_fuel_metering!(@@supported $($rest)*);
     };
+    ( @exceptions TryTable { $arg:ident: $argty:ty } => $visit:ident $_ann:tt $($rest:tt)* ) => {
+        // Note: a `try_table` is charged like a `block` since its body is a `block` and
+        //       its landing pads only run once an exception is caught.
+        #[inline]
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            self.0.bump_fuel_for_operator(WasmOperator::Block)?;
+            self.0.$visit($arg)
+        }
+        impl_visit_operator_for_fuel_metering!($($rest)*);
+    };
+    ( @exceptions Throw { $arg:ident: $argty:ty } => $visit:ident $_ann:tt $($rest:tt)* ) => {
+        // Note: a `throw` is charged like a `call` since it transfers control across frames.
+        #[inline]
+        fn $visit(&mut self, $arg: $argty) -> Self::Output {
+            self.0.bump_fuel_for_operator(WasmOperator::Call)?;
+            self.0.$visit($arg)
+        }
+        impl_visit_operator_for_fuel_metering!($($rest)*);
+    };
     ( @@supported $op:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident $_ann:tt $($rest:tt)* ) => {
         // Implementation for supported Wasm operators.
         #[inline]

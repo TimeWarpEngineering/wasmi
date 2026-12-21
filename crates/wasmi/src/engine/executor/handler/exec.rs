@@ -208,6 +208,44 @@ execution_handler! {
 }
 
 execution_handler! {
+    fn throw(
+        store: &mut PrunedStore,
+        ip: Ip,
+        sp: Sp,
+        mem0: Mem0Ptr,
+        mem0_len: Mem0Len,
+        instance: Inst,
+        ireg: Ireg,
+        freg32: Freg32,
+        freg64: Freg64,
+    ) -> Done = {
+        let mut args = Args::from_parts(ip, sp, mem0, mem0_len, instance, ireg, freg32, freg64);
+        let crate::ir::decode::Throw { values, tag } = unsafe { args.decode_op() };
+        args.throw_exception(store, ip, tag, values)?;
+        dispatch!(store, args)
+    }
+}
+
+execution_handler! {
+    fn exception_payload(
+        store: &mut PrunedStore,
+        ip: Ip,
+        sp: Sp,
+        mem0: Mem0Ptr,
+        mem0_len: Mem0Len,
+        instance: Inst,
+        ireg: Ireg,
+        freg32: Freg32,
+        freg64: Freg64,
+    ) -> Done = {
+        let mut args = Args::from_parts(ip, sp, mem0, mem0_len, instance, ireg, freg32, freg64);
+        let crate::ir::decode::ExceptionPayload { results } = unsafe { args.decode_op() };
+        args.write_exception_payload(store, results);
+        dispatch!(store, args)
+    }
+}
+
+execution_handler! {
     fn call_internal(
         store: &mut PrunedStore,
         ip: Ip,

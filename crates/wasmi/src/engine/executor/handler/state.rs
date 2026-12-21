@@ -41,6 +41,12 @@ pub struct ExecContext {
     stack: Stack,
     /// The reason why the current execution halted, if any.
     done_reason: Option<DoneReason>,
+    /// The payload cells of the Wasm exception that is currently being caught.
+    ///
+    /// # Note
+    ///
+    /// Written by a `throw` and read by the landing pad that catches it.
+    exception_payload: Vec<Cell>,
 }
 
 impl Default for ExecContext {
@@ -81,7 +87,14 @@ impl ExecContext {
         Self {
             stack,
             done_reason: None,
+            exception_payload: Vec::new(),
         }
+    }
+
+    /// Returns an exclusive reference to the payload of the Wasm exception in flight.
+    #[inline]
+    pub fn exception_payload_mut(&mut self) -> &mut Vec<Cell> {
+        &mut self.exception_payload
     }
 
     /// Returns an exclusive reference to the [`Stack`].
@@ -509,6 +522,12 @@ impl Ip {
     pub unsafe fn add(self, delta: usize) -> Self {
         let value = unsafe { self.value.byte_add(delta) };
         Self { value }
+    }
+
+    /// Returns the address of the [`Ip`].
+    #[inline]
+    pub fn addr(self) -> usize {
+        self.value.addr()
     }
 
     /// Aligns `self` relative to `base`.

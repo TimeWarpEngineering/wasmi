@@ -108,6 +108,11 @@ impl Stack {
         self.controls.is_empty()
     }
 
+    /// Returns the number of control frames on the control stack.
+    pub fn control_height(&self) -> usize {
+        self.controls.height()
+    }
+
     /// Returns the current height of the [`Stack`].
     ///
     /// # Note

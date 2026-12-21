@@ -922,12 +922,17 @@ impl<'stack> PreservedAllLocalsIter<'stack> {
             }
             stack_pos -= 1;
             let opd = self.stack.operands.get(stack_pos)?;
+            // Note: `skip` counts operand positions, not local operands. Counting only
+            //       local operands would skip a local below a non-local skipped operand.
+            let is_skipped = self.skip > 0;
+            if is_skipped {
+                self.skip -= 1;
+            }
             let StackOperand::Local { .. } = opd else {
                 continue;
             };
             self.remaining_locals -= 1;
-            if self.skip > 0 {
-                self.skip -= 1;
+            if is_skipped {
                 continue;
             }
             return Some(stack_pos);

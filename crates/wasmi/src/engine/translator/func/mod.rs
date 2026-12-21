@@ -61,6 +61,7 @@ use crate::{
     engine::{
         BlockType,
         CompiledFuncEntry,
+        ExceptionHandler,
         TranslationError,
         code_map::FuncEntry,
         costs::{OperatorCostStrategy, WasmOperator},
@@ -136,6 +137,21 @@ pub struct FuncTranslator {
     immediates: Vec<TypedRawVal>,
     /// The costs of Wasm operators when fuel metering is enabled.
     operator_cost: OperatorCostStrategy,
+    /// The `try_table`s whose `end` has not yet been translated, innermost last.
+    try_tables: Vec<PendingTryTable>,
+    /// The exception handlers of all translated `try_table`s, innermost first.
+    exception_handlers: Vec<ExceptionHandler>,
+}
+
+/// A `try_table` whose body is currently being translated.
+#[derive(Debug)]
+struct PendingTryTable {
+    /// The height of the control stack including the `try_table`'s own control frame.
+    control_height: usize,
+    /// The byte position of the start of the `try_table` body.
+    start: u32,
+    /// The `(tag, landing pad)` pairs of the `catch` clauses in clause order.
+    catches: Vec<(u32, u32)>,
 }
 
 /// Heap allocated data structured used by the [`FuncTranslator`].
@@ -151,6 +167,10 @@ pub struct FuncTranslatorAllocations {
     instrs: OpEncoderAllocations,
     /// Temporary buffer for immediate values.
     immediates: Vec<TypedRawVal>,
+    /// The `try_table`s whose `end` has not yet been translated.
+    try_tables: Vec<PendingTryTable>,
+    /// The exception handlers of all translated `try_table`s.
+    exception_handlers: Vec<ExceptionHandler>,
 }
 
 impl Reset for FuncTranslatorAllocations {
@@ -160,6 +180,8 @@ impl Reset for FuncTranslatorAllocations {
         self.layout.reset();
         self.instrs.reset();
         self.immediates.clear();
+        self.try_tables.clear();
+        self.exception_handlers.clear();
     }
 }
 
@@ -179,6 +201,7 @@ impl WasmTranslator<'_> for FuncTranslator {
         amount: u32,
         value_type: wasmparser::ValType,
     ) -> Result<(), Error> {
+        crate::module::check_val_type(value_type)?;
         let ty = WasmiValueType::from(value_type).into_inner();
         self.register_locals(amount, ty)?;
         Ok(())
@@ -209,11 +232,16 @@ impl WasmTranslator<'_> for FuncTranslator {
         let Some(len_stack_slots) = self.len_stack_slots() else {
             return Err(Error::from(TranslationError::AllocatedTooManySlots));
         };
-        finalize(CompiledFuncEntry::new(
-            len_local_slots,
-            len_stack_slots,
-            self.instrs.encoded_ops(),
-        ));
+        debug_assert!(self.try_tables.is_empty());
+        let compiled =
+            CompiledFuncEntry::new(len_local_slots, len_stack_slots, self.instrs.encoded_ops());
+        if !self.exception_handlers.is_empty() {
+            // Note: the encoded operators of `compiled` are heap allocated and keep their
+            //       address when `compiled` is moved into its `FuncEntry` by `finalize`.
+            self.engine
+                .register_exception_handlers(compiled.ops(), self.exception_handlers[..].into());
+        }
+        finalize(compiled);
         Ok(self.into_allocations())
     }
 }
@@ -228,6 +256,8 @@ impl ReusableAllocations for FuncTranslator {
             layout: self.layout,
             instrs: self.instrs.into_allocations(),
             immediates: self.immediates,
+            try_tables: self.try_tables,
+            exception_handlers: self.exception_handlers,
         }
     }
 }
@@ -251,6 +281,8 @@ impl FuncTranslator {
             layout,
             instrs,
             immediates,
+            try_tables,
+            exception_handlers,
         } = alloc.into_reset();
         let stack = Stack::new(&engine, stack);
         let instrs = OpEncoder::new(&engine, instrs);
@@ -266,6 +298,8 @@ impl FuncTranslator {
             instrs,
             immediates,
             operator_cost,
+            try_tables,
+            exception_handlers,
         };
         translator.init_func_params()?;
         Ok(translator)

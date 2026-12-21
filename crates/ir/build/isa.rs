@@ -76,6 +76,7 @@ pub fn wasmi_isa(config: &Config) -> Isa {
     add_control_ops(&mut isa);
     add_copy_ops(&mut isa);
     add_call_ops(&mut isa);
+    add_exception_ops(&mut isa);
     add_global_ops(&mut isa);
     add_memory_ops(&mut isa);
     add_table_ops(&mut isa);
@@ -648,6 +649,28 @@ fn add_call_ops(isa: &mut Isa) {
             }
         }
     }
+}
+
+fn add_exception_ops(isa: &mut Isa) {
+    let ops = [
+        // Throws an exception of the function's instance `tag` with the payload
+        // cells stored in `values`.
+        Op::from(GenericOp::new(
+            Ident::Throw,
+            [
+                Field::new(Ident::Values, FieldTy::BoundedSlotSpan),
+                Field::new(Ident::Tag, FieldTy::U32),
+            ],
+        )),
+        // Writes the payload cells of the caught exception to `results`.
+        //
+        // This is the first operator of every exception landing pad.
+        Op::from(GenericOp::new(
+            Ident::ExceptionPayload,
+            [Field::new(Ident::Results, FieldTy::BoundedSlotSpan)],
+        )),
+    ];
+    isa.push_ops(ops);
 }
 
 fn add_global_ops(isa: &mut Isa) {
