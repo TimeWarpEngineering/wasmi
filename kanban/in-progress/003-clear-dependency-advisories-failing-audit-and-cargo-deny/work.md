@@ -78,3 +78,10 @@ Round 1 (general, effort 1) was clean. Zero bugs, suggestions or nits and zero o
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 86691c3b-46a0-446c-be8d-bd2a191fc577, max-turns 500, Done — 2026-12-21T07:34:38Z
 - Round 1 general reviewer, Codex, effort 1, session 01a29786-6739-7c03-b80b-bcb1c9948b54, uncapped. Read-only dependency search by inspect (gpt-6-luna).
 - Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-21T07:36:04Z
+- Implement oracle: implement-fix-2 by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 62463f6e-36be-4776-9762-00730b963a0d, max-turns 500, Blocked — 2026-12-21T07:57:38Z
+
+## Blocked
+
+2026-12-21: The Coverage CI job fails on the Codecov upload ("Repository not found") on this PR and on the base timewarp branch too. task.md puts this out of scope. A person needs to do one of three things: register TimeWarpEngineering/wasmi on Codecov; file a task that drops the upload or sets fail_ci_if_error: false in .github/workflows/rust.yml; or merge PR #3 with Coverage red, since Audit and Cargo Deny are green. https://github.com/TimeWarpEngineering/wasmi/actions/runs/50752646561/job/156620099167
+
+- https://github.com/TimeWarpEngineering/wasmi/actions/runs/50752646561/job/156620099167
