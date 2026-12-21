@@ -20,7 +20,7 @@ The step sets `fail_ci_if_error: true`, so the whole job goes red. It is the onl
 ## Checklist
 
 - [x] Add the repository condition to the codecov upload step.
-- [ ] Confirm `Coverage` is green on the pull request and the artifact is uploaded.
+- [x] Confirm `Coverage` is green on the pull request and the artifact is uploaded.
 
 ## Session
 
