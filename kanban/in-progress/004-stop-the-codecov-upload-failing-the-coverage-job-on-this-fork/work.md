@@ -34,6 +34,18 @@ Expect:
 - The `Coverage` job is green.
 - `git diff timewarp -- .github/workflows/rust.yml` shows exactly one added line.
 
+## Fix pass 1 (CI red, 2026-12-21)
+
+CI on PR #4, run 50778633313 at head ba460512, went red on `Cargo Deny` and `Audit`. This change did not cause either failure:
+
+- `Coverage` passed. `Generate code coverage` passed, `Upload to codecov.io` was skipped, and `Archive code coverage results` passed. The run's artifacts list `code-coverage-report`. The second checklist item is ticked from this run.
+- `Cargo Deny` fails on advisories in `Cargo.lock`: RUSTSEC-2026-0482 (`cap-primitives` 3.4.5) and RUSTSEC-2026-0649, -0650 and -0659 (`serde_json` 1.0.151). `Audit` fails for the same reason. The `timewarp` base fails the same way (run 50778617367 at 8e71bd34).
+- Task 003 (PR #3) owns those lockfile bumps. On PR #3, `Audit` and `Cargo Deny` pass, and its only red check is `Coverage`, which this PR fixes.
+
+No product change in this pass. Repeating task 003's `Cargo.lock` bumps here would duplicate that work and give the two PRs conflicting `Cargo.lock` changes. The task also limits this change to the one workflow line. The two PRs block each other, so a person has to merge one of them by hand. For example, merge PR #3, then merge `timewarp` into this branch so CI reruns green. Or merge PR #4 by hand, since its own check (`Coverage`) is green, and then PR #3's Coverage goes green.
+
+Gates (fix pass 1 tree): `./bin/dev build` passed with 0 errors. No test files were added or edited. `ganda repo audit --fix` passed with 40 passed, 0 failed and 1 warning (`ci-code-coverage`, which predates this change), and `--fix` changed no files.
+
 ## Review
 
 - Round 1: Done
