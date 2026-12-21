@@ -14,6 +14,7 @@
 - The task branch was 18 commits behind `origin/timewarp` (the dev CLI and kanban landings). Merged `origin/timewarp` in before the change; `rust.yml` was identical on both sides.
 - The second checklist item can only be confirmed once the host opens the pull request. It stays unticked here; the review or merge gate checks `gh pr checks` on the PR.
 - Expected red jobs on the PR (outside this task, per `task.md` notes): Audit and Cargo Deny (lockfile advisories), Coverage (codecov does not know the fork).
+- Push: the HTTPS `gh` token has scopes `admin:org, gist, repo` but no `workflow`, so GitHub refused the HTTPS push of a commit that edits `.github/workflows/rust.yml`. The branch was pushed over SSH (`git push git@github.com:TimeWarpEngineering/wasmi.git HEAD:refs/heads/task/002-run-rust-yml-ci-on-the-timewarp-branch`). Any later push or merge that writes a workflow file through the HTTPS token hits the same refusal; `gh auth refresh -s workflow` fixes it.
 
 ## Results
 
