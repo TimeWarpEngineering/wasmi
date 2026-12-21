@@ -18,6 +18,10 @@ Gates (this tree):
 - Test files — none added or edited; the change is a CI workflow line with no C# test coverage.
 - `ganda repo audit --fix` — passed: 40 passed, 0 failed, 1 warning (`ci-code-coverage`: the .NET CI test run does not collect coverage; predates this change). `--fix` changed no files.
 
+### Review
+
+Round 1 (general, effort 1) was clean. There were zero bugs, suggestions or nits and no open, fixed or wontfix findings. The single added condition matches the task and the restated goal. PR CI still needs to confirm a green Coverage job and the uploaded artifact. The host records the review in `review/review-framework.md`, `review/round-1/merged.md` and `review/round-1/verdict.json`.
+
 ### How to validate
 
 Smoke: open this task's pull request and look at the `Coverage` job of the `Rust - Continuous Integration` run.
@@ -30,10 +34,17 @@ Expect:
 - The `Coverage` job is green.
 - `git diff timewarp -- .github/workflows/rust.yml` shows exactly one added line.
 
+## Review
+
+- Round 1: Done
+
 ## Notes
 
 - The second checklist item (Coverage green on the PR, artifact uploaded) can only be confirmed after the host opens the PR and CI runs; it is left unticked for the review/merge gate.
 
 ## Session
 
+- General review by Codex, effort 1, session 01a2981a-7724-7451-b244-14bb682f333d, uncapped, 2026-12-21.
+
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session edc61783-443d-4b66-b1fd-e803e8fce35e, max-turns 500, Done — 2026-12-21T10:16:22Z
+- Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-21T10:17:18Z
