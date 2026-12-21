@@ -60,3 +60,10 @@ Gates (fix pass 1 tree): `./bin/dev build` passed with 0 errors. No test files w
 
 - Implement oracle: implemented by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session edc61783-443d-4b66-b1fd-e803e8fce35e, max-turns 500, Done — 2026-12-21T10:16:22Z
 - Review oracle: review by reviewer-codex (codex, vendor openai, model gpt-6.3-astra), session not reported, max-turns uncapped (no --max-turns flag; bound 80), artifacts verdict.json — 2026-12-21T10:17:18Z
+- Implement oracle: implement-fix-2 by implementer-claude (claude, vendor anthropic, model claude-opus-5-5, response model claude-opus-5-5), session 5815c52f-7dab-4333-8d44-d8bfa4aac3ec, max-turns 500, Blocked — 2026-12-21T10:37:36Z
+
+## Blocked
+
+2026-12-21: A person needs to merge PR #3 (task 003) or PR #4 by hand to break the deadlock. PR #4 fails only `Audit` and `Cargo Deny`, from lockfile advisories that PR #3 fixes. PR #3 fails only `Coverage`, which PR #4 fixes. After PR #3 merges, merge `timewarp` into this branch and resume. https://github.com/TimeWarpEngineering/wasmi/pull/3
+
+- https://github.com/TimeWarpEngineering/wasmi/pull/3
