@@ -46,6 +46,17 @@ No product change in this pass. Repeating task 003's `Cargo.lock` bumps here wou
 
 Gates (fix pass 1 tree): `./bin/dev build` passed with 0 errors. No test files were added or edited. `ganda repo audit --fix` passed with 40 passed, 0 failed and 1 warning (`ci-code-coverage`, which predates this change), and `--fix` changed no files.
 
+## Fix pass 2 (Cargo Deny red, 2026-12-21)
+
+The findings name `Cargo Deny` red on PR #4, run 50778633313 at head ba460512. That failure came from the lockfile advisories that task 003 fixes. PR #3 has now merged into `timewarp` (b387f544), so this pass merges `origin/timewarp` into the task branch. That brings in task 003's `Cargo.lock` and `Cargo.toml` bumps. The merge was clean. After it, `git diff origin/timewarp` shows only the one added line in `.github/workflows/rust.yml`. No other product change.
+
+Gates (fix pass 2 tree):
+
+- `./bin/dev build`: passed, 0 errors (1 warning: NuGet found no project to restore, which predates this change).
+- Test files: none added or edited. The change is a CI workflow line with no C# test coverage.
+- `cargo deny check advisories` (local spot check of the failed CI check): `advisories ok`.
+- `ganda repo audit --fix`: passed, 40 passed, 0 failed, 1 warning (`ci-code-coverage`, which predates this change). `--fix` changed no files.
+
 ## Review
 
 - Round 1: Done
